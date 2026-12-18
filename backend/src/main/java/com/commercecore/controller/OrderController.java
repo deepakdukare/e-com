@@ -88,9 +88,10 @@ public class OrderController {
     }
 
     @GetMapping(value = "/shipments/{shipmentId}/label.pdf", produces = MediaType.TEXT_PLAIN_VALUE)
-    public ResponseEntity<String> shippingLabel(@PathVariable String shipmentId) {
+    public ResponseEntity<String> shippingLabel(@AuthenticationPrincipal AuthPrincipal user,
+                                                @PathVariable String shipmentId) {
         return ResponseEntity.ok()
                 .contentType(MediaType.TEXT_PLAIN)
-                .body(orderService.renderShippingLabel(shipmentId));
+                .body(orderService.renderShippingLabel(user, shipmentId));
     }
 }

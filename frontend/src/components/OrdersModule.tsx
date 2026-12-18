@@ -264,9 +264,7 @@ export function OrdersModule() {
                 const canCancel = ['PENDING', 'CONFIRMED', 'READY_TO_SHIP'].includes(
                   ord.status
                 );
-                const readyToShip = ['READY_TO_SHIP', 'PROCESSING', 'CONFIRMED'].includes(
-                  ord.status
-                );
+                const readyToShip = ord.status === 'READY_TO_SHIP';
                 const canFail = ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED'].includes(
                   ord.status
                 );

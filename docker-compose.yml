@@ -33,10 +33,16 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: 4000
       DATABASE_URL: jdbc:postgresql://postgres:5432/ecommerce_platform
-      DATABASE_USER: postgres
-      DATABASE_PASSWORD: postgres
-      JWT_SECRET: ${JWT_SECRET:-commerce-core-prod-jwt-secret-key-2026-min-32-chars}
-      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      JWT_PREVIOUS_SECRET: ${JWT_PREVIOUS_SECRET:?JWT_PREVIOUS_SECRET is required}
+      AES_ENCRYPTION_KEY: ${AES_ENCRYPTION_KEY:?AES_ENCRYPTION_KEY is required}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      COOKIE_SECURE: "false"
+      SEED_DEMO_DATA: "false"
+      CORS_ORIGIN: http://localhost:3000,http://localhost:5173
     ports:
       - "4000:4000"
     depends_on:

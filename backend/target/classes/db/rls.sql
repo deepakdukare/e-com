@@ -28,9 +28,8 @@ BEGIN
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON %I', tbl);
     EXECUTE format(
       'CREATE POLICY tenant_isolation_policy ON %I USING (
-         current_setting(''app.current_tenant_id'', true) IS NULL
-         OR current_setting(''app.current_tenant_id'', true) = ''platform''
-         OR tenant_id = current_setting(''app.current_tenant_id'', true)
+         NULLIF(current_setting(''app.current_tenant_id'', true), '''') = ''platform''
+         OR tenant_id = NULLIF(current_setting(''app.current_tenant_id'', true), '''')
        )',
       tbl
     );

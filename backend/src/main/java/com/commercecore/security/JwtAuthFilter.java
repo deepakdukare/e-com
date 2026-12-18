@@ -26,18 +26,26 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
+        TenantContext.setTenantId(TenantContext.PLATFORM_TENANT);
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7).trim();
             try {
                 AuthPrincipal principal = jwtKeyRing.verifyAccessToken(token);
                 request.setAttribute("authUser", principal);
+                TenantContext.setTenantId(principal.isAdmin() ? TenantContext.PLATFORM_TENANT : principal.tenantId());
                 List<SimpleGrantedAuthority> authorities = List.of(new SimpleGrantedAuthority("ROLE_" + principal.role()));
                 var auth = new UsernamePasswordAuthenticationToken(principal, null, authorities);
                 SecurityContextHolder.getContext().setAuthentication(auth);
             } catch (Exception ignored) {
                 SecurityContextHolder.clearContext();
+                TenantContext.setTenantId(TenantContext.PLATFORM_TENANT);
             }
         }
-        filterChain.doFilter(request, response);
+        try {
+            filterChain.doFilter(request, response);
+        } finally {
+            TenantContext.clear();
+            SecurityContextHolder.clearContext();
+        }
     }
 }

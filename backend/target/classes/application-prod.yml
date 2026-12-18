@@ -15,4 +15,14 @@ spring:
       maximum-pool-size: 100
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
+
+app:
+  jwt-secret: ${JWT_ACCESS_SECRET:}
+  jwt-previous-secret: ${JWT_PREVIOUS_SECRET:}
+  aes-key: ${AES_ENCRYPTION_KEY:}
+  seed-demo-data: ${SEED_DEMO_DATA:false}
+  cookie-secure: ${COOKIE_SECURE:true}
+  redis-host: ${REDIS_HOST:redis}
+  redis-port: ${REDIS_PORT:6379}
+  redis-password: ${REDIS_PASSWORD:}

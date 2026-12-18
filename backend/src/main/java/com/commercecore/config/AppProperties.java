@@ -7,16 +7,20 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "app")
 public class AppProperties {
 
-    private String jwtSecret = "commerce-core-dev-jwt-secret-key-2026-minimum-32-chars";
-    private String jwtPreviousSecret = "commerce-core-prev-jwt-secret-key-2025-minimum-32-chars";
-    private String aesKey = "commerce-core-aes-256-encryption-key-2026";
+    private String jwtSecret = "";
+    private String jwtPreviousSecret = "";
+    private String aesKey = "";
     private long accessTtlSeconds = 900;
     private long refreshTtlDays = 7;
     private long sessionIdleTimeoutMinutes = 30;
     private String corsOrigins = "http://localhost:5173,http://127.0.0.1:5173";
-    private boolean seedDemoData = true;
+    private boolean seedDemoData = false;
+    private boolean cookieSecure = false;
     private int rateLimitAuth = 1000;
     private int rateLimitAnon = 100;
+    private String redisHost = "";
+    private int redisPort = 6379;
+    private String redisPassword = "";
 
     public String getJwtSecret() { return jwtSecret; }
     public void setJwtSecret(String jwtSecret) { this.jwtSecret = jwtSecret; }
@@ -42,9 +46,21 @@ public class AppProperties {
     public boolean isSeedDemoData() { return seedDemoData; }
     public void setSeedDemoData(boolean seedDemoData) { this.seedDemoData = seedDemoData; }
 
+    public boolean isCookieSecure() { return cookieSecure; }
+    public void setCookieSecure(boolean cookieSecure) { this.cookieSecure = cookieSecure; }
+
     public int getRateLimitAuth() { return rateLimitAuth; }
     public void setRateLimitAuth(int rateLimitAuth) { this.rateLimitAuth = rateLimitAuth; }
 
     public int getRateLimitAnon() { return rateLimitAnon; }
     public void setRateLimitAnon(int rateLimitAnon) { this.rateLimitAnon = rateLimitAnon; }
+
+    public String getRedisHost() { return redisHost; }
+    public void setRedisHost(String redisHost) { this.redisHost = redisHost; }
+
+    public int getRedisPort() { return redisPort; }
+    public void setRedisPort(int redisPort) { this.redisPort = redisPort; }
+
+    public String getRedisPassword() { return redisPassword; }
+    public void setRedisPassword(String redisPassword) { this.redisPassword = redisPassword; }
 }

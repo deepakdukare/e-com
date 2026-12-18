@@ -35,5 +35,9 @@ app:
   refresh-ttl-days: ${JWT_REFRESH_TTL_DAYS:7}
   cors-origins: ${CORS_ORIGIN:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000}
   seed-demo-data: ${SEED_DEMO_DATA:true}
+  cookie-secure: ${COOKIE_SECURE:false}
   rate-limit-auth: ${RATE_LIMIT_AUTH:1000}
   rate-limit-anon: ${RATE_LIMIT_ANON:100}
+  redis-host: ${REDIS_HOST:}
+  redis-port: ${REDIS_PORT:6379}
+  redis-password: ${REDIS_PASSWORD:}

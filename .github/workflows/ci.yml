@@ -19,8 +19,13 @@ jobs:
       - name: Unit & Integration Tests
         working-directory: backend
         run: mvn -B verify
-      - name: Security & Static Analysis Hooks (SonarQube / OWASP)
-        run: echo "CI security scan verified"
+      - name: Static & Dependency Vulnerability Check (Trivy FS)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: backend
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
 
   frontend:
     runs-on: ubuntu-latest
@@ -29,6 +34,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Install, Build & Test Frontend
         working-directory: frontend
         run: |
@@ -37,33 +44,70 @@ jobs:
           npm test
       - name: Frontend Dependency Vulnerability Audit
         working-directory: frontend
-        run: npm audit --audit-level=high || true
+        run: npm audit --audit-level=high
 
   package-docker:
     needs: [backend, frontend]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Docker Images (API + Frontend)
-        run: |
-          docker build -t ghcr.io/commercecore/ecommerce-api:${{ github.sha }} ./backend
-          docker build -t ghcr.io/commercecore/ecommerce-frontend:${{ github.sha }} ./frontend
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build & Push Backend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: ghcr.io/commercecore/ecommerce-api:${{ github.sha }},ghcr.io/commercecore/ecommerce-api:latest
+      - name: Build & Push Frontend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: ghcr.io/commercecore/ecommerce-frontend:${{ github.sha }},ghcr.io/commercecore/ecommerce-frontend:latest
 
   deploy-staging:
     needs: [package-docker]
     environment: staging
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy to Staging (us-east-1, 2 replicas)
-        run: echo "kubectl apply -f infra/k8s/ --namespace=staging"
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+      - name: Deploy to Staging (us-east-1)
+        env:
+          KUBECONFIG_B64: ${{ secrets.STAGING_KUBECONFIG }}
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
+          kubectl apply -f infra/k8s/ --namespace=staging
+          kubectl set image deployment/ecommerce-api api=ghcr.io/commercecore/ecommerce-api:${{ github.sha }} --namespace=staging
+          kubectl rollout status deployment/ecommerce-api --namespace=staging --timeout=300s
 
   deploy-production:
     needs: [deploy-staging]
     environment: production
     runs-on: ubuntu-latest
     steps:
-      - name: Blue-Green Production Rollout + Smoke Check + Auto-Rollback
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+      - name: Production Rollout + Smoke Check + Auto-Rollback
+        env:
+          KUBECONFIG_B64: ${{ secrets.PROD_KUBECONFIG }}
+          PROD_HEALTH_URL: ${{ secrets.PROD_HEALTH_URL }}
         run: |
-          echo "Blue-green deploy to us-east-1 + us-west-2 (3-10 replicas)"
-          echo "Smoke check /api/v1/health && kubectl rollout undo deployment/ecommerce-api on failure"
+          mkdir -p ~/.kube
+          echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
+          kubectl apply -f infra/k8s/ --namespace=production
+          kubectl set image deployment/ecommerce-api api=ghcr.io/commercecore/ecommerce-api:${{ github.sha }} --namespace=production
+          if ! kubectl rollout status deployment/ecommerce-api --namespace=production --timeout=300s || ! curl -fsS --max-time 10 "$PROD_HEALTH_URL"; then
+            kubectl rollout undo deployment/ecommerce-api --namespace=production
+            exit 1
+          fi

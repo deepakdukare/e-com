@@ -295,7 +295,24 @@ class EcommercePlatformIntegrationTest {
                 .andReturn();
         String shipId = objectMapper.readTree(shipRes.getResponse().getContentAsString()).get("shipment").get("id").asText();
 
+        // Unauthenticated label access rejected -> 401
         mockMvc.perform(get("/api/v1/shipments/" + shipId + "/label.pdf"))
+                .andExpect(status().isUnauthorized());
+
+        // Cross-tenant label access rejected -> 403
+        AuthTokens nordicOwner = login("owner@nordichome.io", "Password123!");
+        mockMvc.perform(get("/api/v1/shipments/" + shipId + "/label.pdf")
+                        .header("Authorization", "Bearer " + nordicOwner.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Owning customer and owning vendor can fetch label -> 200
+        mockMvc.perform(get("/api/v1/shipments/" + shipId + "/label.pdf")
+                        .header("Authorization", "Bearer " + customer.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("UPS Express")));
+
+        mockMvc.perform(get("/api/v1/shipments/" + shipId + "/label.pdf")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("UPS Express")));
 
@@ -739,5 +756,178 @@ class EcommercePlatformIntegrationTest {
         var anonymized = userRepository.findById(userId).orElseThrow();
         assertFalse(anonymized.isActive());
         assertTrue(anonymized.getEmail().endsWith("@anonymized.gdpr"));
+    }
+
+    @Autowired
+    private com.commercecore.repository.JwtSigningKeyRepository jwtSigningKeyRepository;
+
+    @Autowired
+    private com.commercecore.security.JwtKeyRing jwtKeyRing;
+
+    @Test
+    void securityRemediationRegistrationEventsDraftsAndStaffProvisioning() throws Exception {
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+        AuthTokens apexOwner = login("owner@apexelectronics.io", "Password123!");
+        AuthTokens customer = login("customer@shopper.io", "Password123!");
+
+        // 1. Public self-registration cannot escalate role or bind to a vendor
+        for (String role : List.of("VENDOR_OWNER", "VENDOR_MANAGER", "WAREHOUSE_MANAGER", "ADMIN")) {
+            mockMvc.perform(post("/api/v1/auth/register")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"Attacker\",\"email\":\"atk_" + role.toLowerCase() + "@evil.io\",\"password\":\"Password123!\",\"role\":\"" + role + "\",\"vendorId\":\"vend_apex\"}"))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Attacker2\",\"email\":\"atk_bind@evil.io\",\"password\":\"Password123!\",\"role\":\"CUSTOMER\",\"vendorId\":\"vend_apex\"}"))
+                .andExpect(status().isForbidden());
+
+        // 2. Sanctioned staff provisioning on /vendors/{id}/users
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/users")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"New Staff\",\"email\":\"staff_apex@apexelectronics.io\",\"password\":\"Password123!\",\"role\":\"VENDOR_MANAGER\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("VENDOR_MANAGER"))
+                .andExpect(jsonPath("$.vendorId").value("vend_apex"));
+
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/users")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Escalated Owner\",\"email\":\"esc_owner@apexelectronics.io\",\"password\":\"Password123!\",\"role\":\"VENDOR_OWNER\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/vendors/vend_nordic/users")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Cross Staff\",\"email\":\"cross@nordichome.io\",\"password\":\"Password123!\",\"role\":\"VENDOR_MANAGER\"}"))
+                .andExpect(status().isForbidden());
+
+        // 3. CUSTOMER blocked from /api/v1/events; vendor sees only own vendor events (never platform vendorId=null events)
+        mockMvc.perform(get("/api/v1/events")
+                        .header("Authorization", "Bearer " + customer.accessToken()))
+                .andExpect(status().isForbidden());
+
+        MvcResult vendorEventsRes = mockMvc.perform(get("/api/v1/events?limit=50")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode vendorEvents = objectMapper.readTree(vendorEventsRes.getResponse().getContentAsString()).get("data");
+        for (JsonNode evt : vendorEvents) {
+            assertEquals("vend_apex", evt.get("vendorId").asText());
+        }
+
+        // 4. CUSTOMER cannot list, search, detail-read, or order DRAFT products (prod_apex_04)
+        MvcResult custList = mockMvc.perform(get("/api/v1/vendors/vend_apex/products?limit=50")
+                        .header("Authorization", "Bearer " + customer.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        for (JsonNode p : objectMapper.readTree(custList.getResponse().getContentAsString()).get("data")) {
+            assertEquals("ACTIVE", p.get("status").asText());
+            assertNotEquals("prod_apex_04", p.get("id").asText());
+        }
+
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products?status=DRAFT")
+                        .header("Authorization", "Bearer " + customer.accessToken()))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products/search?q=VoltCell")
+                        .header("Authorization", "Bearer " + customer.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(0));
+
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products/prod_apex_04")
+                        .header("Authorization", "Bearer " + customer.accessToken()))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/orders")
+                        .header("Authorization", "Bearer " + customer.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Buyer\",\"customerEmail\":\"customer@shopper.io\",\"items\":[{\"skuId\":\"sku_apex_04a\",\"quantity\":1}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("PRODUCT_UNAVAILABLE"));
+
+        // 5. Cross-tenant category linking rejected
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Cross Cat Prod\",\"sku\":\"APX-XCAT-1\",\"price\":10.00,\"categoryIds\":[\"cat_home\"]}"))
+                .andExpect(status().isForbidden());
+
+        // 6. Order shipment creation enforces READY_TO_SHIP transition
+        MvcResult ordRes = mockMvc.perform(post("/api/v1/vendors/vend_apex/orders")
+                        .header("Authorization", "Bearer " + customer.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Ship Guard\",\"customerEmail\":\"customer@shopper.io\",\"items\":[{\"skuId\":\"sku_apex_01a\",\"quantity\":1}]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String ordId = objectMapper.readTree(ordRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/orders/" + ordId + "/shipment")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"carrier\":\"FedEx\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+
+        // 7. WebSocket isolates CUSTOMER from admin/platform & vendor-internal broadcasts
+        BlockingQueue<String> custWsMsgs = new LinkedBlockingQueue<>();
+        StandardWebSocketClient wsClient = new StandardWebSocketClient();
+        WebSocketSession custSession = wsClient.execute(new TextWebSocketHandler() {
+            @Override
+            protected void handleTextMessage(WebSocketSession s, TextMessage message) {
+                custWsMsgs.offer(message.getPayload());
+            }
+        }, "ws://localhost:" + port + "/ws?token=" + customer.accessToken()).get(5, TimeUnit.SECONDS);
+
+        try {
+            assertNotNull(custWsMsgs.poll(5, TimeUnit.SECONDS)); // ws.connected
+            // Trigger admin platform event (vendorId == null) and vendor warehouse event
+            login("admin@platform.io", "Password123!");
+            mockMvc.perform(post("/api/v1/vendors/vend_apex/warehouses")
+                            .header("Authorization", "Bearer " + apexOwner.accessToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"Hidden Wh\",\"code\":\"HDN-99\",\"location\":\"NJ\"}"))
+                    .andExpect(status().isCreated());
+            // Customer must NOT receive auth.login or warehouse.created
+            assertNull(custWsMsgs.poll(400, TimeUnit.MILLISECONDS));
+        } finally {
+            custSession.close();
+        }
+    }
+
+    @Test
+    void persistedJwtKeyRingProdGuardAndRlsBinding() throws Exception {
+        // 1. Persisted JWT key rotation survives reload
+        String rotatedKid = jwtKeyRing.rotateKey();
+        assertTrue(jwtSigningKeyRepository.findById(rotatedKid).isPresent());
+        var storedKey = jwtSigningKeyRepository.findById(rotatedKid).orElseThrow();
+        assertTrue(storedKey.getEncryptedSecret().startsWith("enc:v1:"));
+
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+        jwtKeyRing.initializeKeys();
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk());
+
+        // 2. Prod startup validator rejects default or short secrets and seedDemoData=true
+        var devProps = new com.commercecore.config.AppProperties();
+        devProps.setJwtSecret("commerce-core-dev-jwt-secret-key-2026-minimum-32-chars");
+        devProps.setJwtPreviousSecret("commerce-core-prev-jwt-secret-key-2025-minimum-32-chars");
+        devProps.setAesKey("commerce-core-aes-256-encryption-key-2026");
+        devProps.setSeedDemoData(false);
+        assertThrows(IllegalStateException.class,
+                () -> com.commercecore.security.SecurityStartupValidator.validateRuntimeSecurity(devProps, true));
+
+        var prodProps = new com.commercecore.config.AppProperties();
+        prodProps.setJwtSecret("unique-production-jwt-access-secret-key-at-least-32-bytes");
+        prodProps.setJwtPreviousSecret("unique-production-jwt-prev-secret-key-at-least-32-bytes");
+        prodProps.setAesKey("unique-production-aes-encryption-key-at-least-32-bytes");
+        prodProps.setSeedDemoData(true);
+        assertThrows(IllegalStateException.class,
+                () -> com.commercecore.security.SecurityStartupValidator.validateRuntimeSecurity(prodProps, true));
+
+        prodProps.setSeedDemoData(false);
+        assertDoesNotThrow(() -> com.commercecore.security.SecurityStartupValidator.validateRuntimeSecurity(prodProps, true));
     }
 }

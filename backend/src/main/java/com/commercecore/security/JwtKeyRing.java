@@ -1,9 +1,12 @@
 package com.commercecore.security;
 
 import com.commercecore.config.AppProperties;
+import com.commercecore.domain.JwtSigningKey;
+import com.commercecore.repository.JwtSigningKeyRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
@@ -18,16 +21,60 @@ import java.util.concurrent.ConcurrentHashMap;
 public class JwtKeyRing {
 
     private final AppProperties props;
+    private final JwtSigningKeyRepository keyRepo;
+    private final AesGcmEncryption encryption;
+    private final SecurityStartupValidator startupValidator;
     private final Map<String, SecretKey> keys = new ConcurrentHashMap<>();
     private final List<String> keyOrder = Collections.synchronizedList(new ArrayList<>());
     private volatile String activeKid;
     private final SecureRandom random = new SecureRandom();
 
-    public JwtKeyRing(AppProperties props) {
+    public JwtKeyRing(AppProperties props,
+                      JwtSigningKeyRepository keyRepo,
+                      AesGcmEncryption encryption,
+                      SecurityStartupValidator startupValidator) {
         this.props = props;
-        addKey("k1-prev", deriveHmacKey(props.getJwtPreviousSecret()));
-        addKey("k2-active", deriveHmacKey(props.getJwtSecret()));
-        this.activeKid = "k2-active";
+        this.keyRepo = keyRepo;
+        this.encryption = encryption;
+        this.startupValidator = startupValidator;
+    }
+
+    @PostConstruct
+    public synchronized void initializeKeys() {
+        startupValidator.validateOnStartup();
+        List<JwtSigningKey> existing = keyRepo.findAllByOrderByCreatedAtAsc();
+        if (existing.isEmpty()) {
+            persistSeededKey("k1-prev", deriveKeyBytes(props.getJwtPreviousSecret()), false, Instant.now().minusSeconds(60));
+            persistSeededKey("k2-active", deriveKeyBytes(props.getJwtSecret()), true, Instant.now());
+            existing = keyRepo.findAllByOrderByCreatedAtAsc();
+        }
+        loadKeysFromEntities(existing);
+        if (this.activeKid == null && !keyOrder.isEmpty()) {
+            this.activeKid = keyOrder.get(keyOrder.size() - 1);
+        }
+    }
+
+    private void persistSeededKey(String kid, byte[] rawBytes, boolean active, Instant createdAt) {
+        JwtSigningKey entity = new JwtSigningKey();
+        entity.setKid(kid);
+        entity.setEncryptedSecret(encryption.encrypt(Base64.getEncoder().encodeToString(rawBytes)));
+        entity.setActive(active);
+        entity.setCreatedAt(createdAt);
+        keyRepo.save(entity);
+    }
+
+    private synchronized void loadKeysFromEntities(List<JwtSigningKey> entities) {
+        for (JwtSigningKey entity : entities) {
+            try {
+                String b64 = encryption.decrypt(entity.getEncryptedSecret());
+                byte[] secretBytes = Base64.getDecoder().decode(b64);
+                addKey(entity.getKid(), Keys.hmacShaKeyFor(secretBytes));
+                if (entity.isActive()) {
+                    this.activeKid = entity.getKid();
+                }
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void addKey(String kid, SecretKey key) {
@@ -37,13 +84,13 @@ public class JwtKeyRing {
         }
     }
 
-    private SecretKey deriveHmacKey(String raw) {
+    private byte[] deriveKeyBytes(String raw) {
         try {
             byte[] bytes = raw.getBytes(StandardCharsets.UTF_8);
             if (bytes.length < 32) {
                 bytes = MessageDigest.getInstance("SHA-256").digest(bytes);
             }
-            return Keys.hmacShaKeyFor(bytes);
+            return bytes;
         } catch (Exception e) {
             throw new IllegalStateException("Failed to derive HMAC key", e);
         }
@@ -63,6 +110,16 @@ public class JwtKeyRing {
         byte[] rnd = new byte[32];
         random.nextBytes(rnd);
         String newKid = "k-" + System.currentTimeMillis();
+
+        List<JwtSigningKey> all = keyRepo.findAllByOrderByCreatedAtAsc();
+        for (JwtSigningKey k : all) {
+            if (k.isActive()) {
+                k.setActive(false);
+                keyRepo.save(k);
+            }
+        }
+        persistSeededKey(newKid, rnd, true, Instant.now());
+
         addKey(newKid, Keys.hmacShaKeyFor(rnd));
         this.activeKid = newKid;
         return newKid;
@@ -96,9 +153,21 @@ public class JwtKeyRing {
         if (token == null || token.isBlank()) {
             throw new IllegalArgumentException("Empty token");
         }
+        try {
+            return parseWithKnownKeys(token);
+        } catch (IllegalArgumentException firstErr) {
+            // Reload persisted keys in case another replica rotated the signing key
+            loadKeysFromEntities(keyRepo.findAllByOrderByCreatedAtAsc());
+            return parseWithKnownKeys(token);
+        }
+    }
+
+    private AuthPrincipal parseWithKnownKeys(String token) {
         Exception lastErr = null;
         List<String> tryOrder = new ArrayList<>();
-        tryOrder.add(activeKid);
+        if (activeKid != null) {
+            tryOrder.add(activeKid);
+        }
         for (String kid : getKeyIds()) {
             if (!kid.equals(activeKid)) tryOrder.add(kid);
         }

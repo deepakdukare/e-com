@@ -1,5 +1,6 @@
 package com.commercecore.controller;
 
+import com.commercecore.config.AppProperties;
 import com.commercecore.exception.GlobalExceptionHandler;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.RbacGuard;
@@ -22,10 +23,12 @@ public class AuthController {
 
     private final AuthService authService;
     private final RbacGuard rbacGuard;
+    private final AppProperties props;
 
-    public AuthController(AuthService authService, RbacGuard rbacGuard) {
+    public AuthController(AuthService authService, RbacGuard rbacGuard, AppProperties props) {
         this.authService = authService;
         this.rbacGuard = rbacGuard;
+        this.props = props;
     }
 
     @GetMapping("/csrf-token")
@@ -141,6 +144,7 @@ public class AuthController {
     private void setCookie(HttpServletResponse response, String name, String value, boolean httpOnly, String path, int maxAge) {
         ResponseCookie cookie = ResponseCookie.from(name, value)
                 .httpOnly(httpOnly)
+                .secure(props.isCookieSecure())
                 .path(path)
                 .maxAge(maxAge)
                 .sameSite("Lax")

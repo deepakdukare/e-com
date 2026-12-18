@@ -2,6 +2,7 @@ package com.commercecore.security;
 
 import com.commercecore.config.AppProperties;
 import com.commercecore.infrastructure.MetricsRegistry;
+import com.commercecore.infrastructure.RedisRespClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -27,15 +28,21 @@ public class SecurityFilters extends OncePerRequestFilter {
     private final MetricsRegistry metrics;
     private final ObjectMapper objectMapper;
     private final JwtKeyRing jwtKeyRing;
+    private final RedisRespClient redis;
     private final ConcurrentHashMap<String, WindowCounter> rateWindows = new ConcurrentHashMap<>();
 
     private record WindowCounter(long windowStartMs, AtomicInteger count) {}
 
-    public SecurityFilters(AppProperties props, MetricsRegistry metrics, ObjectMapper objectMapper, JwtKeyRing jwtKeyRing) {
+    public SecurityFilters(AppProperties props,
+                           MetricsRegistry metrics,
+                           ObjectMapper objectMapper,
+                           JwtKeyRing jwtKeyRing,
+                           RedisRespClient redis) {
         this.props = props;
         this.metrics = metrics;
         this.objectMapper = objectMapper;
         this.jwtKeyRing = jwtKeyRing;
+        this.redis = redis;
     }
 
     @Override
@@ -90,8 +97,11 @@ public class SecurityFilters extends OncePerRequestFilter {
         if (isMutating && !isPublicAuth) {
             String xsrfCookie = readCookie(request, "XSRF-TOKEN");
             String refreshCookie = readCookie(request, "refreshToken");
+            String authHeader = request.getHeader("Authorization");
             String csrfHeader = request.getHeader("X-CSRF-Token");
-            if (xsrfCookie != null && refreshCookie != null && (csrfHeader == null || !xsrfCookie.equals(csrfHeader))) {
+            boolean cookieSessionPresent = refreshCookie != null && (authHeader == null || !authHeader.startsWith("Bearer "));
+            if ((xsrfCookie != null && refreshCookie != null && (csrfHeader == null || !xsrfCookie.equals(csrfHeader)))
+                    || (cookieSessionPresent && (csrfHeader == null || xsrfCookie == null || !xsrfCookie.equals(csrfHeader)))) {
                 writeJsonError(response, 403, "CSRF_TOKEN_INVALID", "Invalid or missing CSRF token", requestId);
                 return;
             }
@@ -109,6 +119,13 @@ public class SecurityFilters extends OncePerRequestFilter {
     }
 
     private int incrementAndGetCount(String key) {
+        if (redis.isActive()) {
+            long minuteBucket = System.currentTimeMillis() / 60_000L;
+            Optional<Integer> distributed = redis.incrementWindow("cc:rl:" + key + ":" + minuteBucket, 60);
+            if (distributed.isPresent()) {
+                return distributed.get();
+            }
+        }
         long now = System.currentTimeMillis();
         WindowCounter counter = rateWindows.compute(key, (k, existing) -> {
             if (existing == null || now - existing.windowStartMs() >= 60_000L) {

@@ -1,0 +1,16 @@
+-------------------------------------------------------------------------------
+Test set: com.commercecore.EcommercePlatformIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 7, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 59.47 s <<< FAILURE! -- in com.commercecore.EcommercePlatformIntegrationTest
+com.commercecore.EcommercePlatformIntegrationTest.section3DomainSchemaIndexesAndArchivalPoliciesVerified -- Time elapsed: 0.165 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Missing expected index: idx_vendors_uuid in [primary_key_3, uk_sku_vendor_code_index_3, idx_skus_product, idx_skus_vendor, idx_skus_tenant, primary_key_3d, idx_movements_sku_created, idx_movements_warehouse, idx_movements_tenant_vendor, primary_key_94, uk_wh_vendor_code_index_9, idx_wh_tenant_vendor, primary_key_9, idx_archived_source, constraint_index_a, primary_key_a, idx_refresh_user, idx_refresh_family, primary_key_6, idx_audit_entity, idx_audit_created_at, idx_audit_tenant_created, idx_audit_vendor_created, primary_key_8, uk_inv_sku_wh_index_8, idx_inv_tenant_wh_qty, idx_inv_sku_id, idx_inv_warehouse_id, idx_inv_vendor_id, idx_inv_quantity, idx_inv_vendor_state, idx_inv_wh_qty, constraint_index_4, primary_key_45, idx_shipments_order, constraint_index_6, primary_key_6a, idx_users_tenant_role, idx_users_vendor, primary_key_93, idx_price_history_sku, primary_key_c4, uk_product_vendor_sku_index_c, idx_products_tenant_status_created, idx_products_vendor_id, idx_products_sku, idx_products_vendor_deleted, fkd112rx0alycddsms029iifrih_index_5, fklda9rad6s180ha3dl1ncsp8n7_index_5, constraint_index_c, primary_key_c, idx_orders_tenant_status, idx_orders_vendor_id, idx_orders_vendor_created, primary_key_4, uk_cat_tenant_slug_index_4, idx_categories_parent, constraint_index_1, constraint_index_14, constraint_index_14b, primary_key_1, primary_key_7, idx_order_items_order, idx_order_items_sku] ==> expected: <true> but was: <false>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+	at org.junit.jupiter.api.AssertTrue.failNotTrue(AssertTrue.java:63)
+	at org.junit.jupiter.api.AssertTrue.assertTrue(AssertTrue.java:36)
+	at org.junit.jupiter.api.Assertions.assertTrue(Assertions.java:214)
+	at com.commercecore.EcommercePlatformIntegrationTest.section3DomainSchemaIndexesAndArchivalPoliciesVerified(EcommercePlatformIntegrationTest.java:401)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+

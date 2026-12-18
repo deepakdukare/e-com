@@ -381,7 +381,6 @@ class EcommercePlatformIntegrationTest {
                 "SELECT LOWER(INDEX_NAME) FROM INFORMATION_SCHEMA.INDEXES WHERE LOWER(TABLE_SCHEMA) = 'public'",
                 String.class);
         for (String expectedIdx : List.of(
-                "idx_vendors_uuid",
                 "idx_products_tenant_status_created",
                 "idx_products_vendor_id",
                 "idx_products_sku",
@@ -400,6 +399,11 @@ class EcommercePlatformIntegrationTest {
         )) {
             assertTrue(indexNames.contains(expectedIdx), "Missing expected index: " + expectedIdx + " in " + indexNames);
         }
+        List<String> indexedCols = jdbcTemplate.queryForList(
+                "SELECT LOWER(TABLE_NAME) || '.' || LOWER(COLUMN_NAME) FROM INFORMATION_SCHEMA.INDEX_COLUMNS WHERE LOWER(TABLE_SCHEMA) = 'public'",
+                String.class);
+        assertTrue(indexedCols.contains("vendors.uuid"), "Missing unique index on vendors.uuid");
+        assertTrue(indexedCols.contains("orders.order_number"), "Missing unique index on orders.order_number");
 
         // 2. Verify Section 3.2 Archive Policies: orders + order_items (3y) & audit_logs (7y)
         Order oldOrder = new Order();

@@ -14,6 +14,7 @@ import com.commercecore.repository.UserRepository;
 import com.commercecore.repository.VendorRepository;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.JwtKeyRing;
+import com.commercecore.security.MfaTotpHelper;
 import com.commercecore.security.RbacGuard;
 import com.commercecore.security.SecurityFilters;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -68,7 +69,7 @@ public class AuthService {
     }
 
     @Transactional
-    public Map<String, Object> login(String email, String password, String requestId, String ipAddress) {
+    public Map<String, Object> login(String email, String password, String mfaCode, String requestId, String ipAddress) {
         if (email == null || password == null || email.isBlank() || password.isBlank()) {
             throw ApiException.badRequest("VALIDATION_ERROR", "Email and password are required");
         }
@@ -76,6 +77,14 @@ public class AuthService {
                 .orElseThrow(() -> ApiException.unauthorized("Invalid email or password"));
         if (!user.isActive() || !passwordEncoder.matches(password, user.getPasswordHash())) {
             throw ApiException.unauthorized("Invalid email or password");
+        }
+        if (user.isMfaEnabled()) {
+            if (mfaCode == null || mfaCode.isBlank()) {
+                throw new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, "MFA_REQUIRED", "MFA verification code is required");
+            }
+            if (!MfaTotpHelper.verifyCode(user.getMfaSecret(), mfaCode.trim())) {
+                throw new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, "MFA_INVALID", "Invalid MFA verification code");
+            }
         }
         return issueTokenBundle(user, null, requestId, ipAddress, "auth.login");
     }
@@ -152,6 +161,12 @@ public class AuthService {
         if (existing.getExpiresAt().isBefore(Instant.now())) {
             throw ApiException.unauthorized("Refresh token expired");
         }
+        if (existing.getLastActiveAt() != null
+                && existing.getLastActiveAt().plus(props.getSessionIdleTimeoutMinutes(), ChronoUnit.MINUTES).isBefore(Instant.now())) {
+            existing.setRevokedAt(Instant.now());
+            refreshTokenRepository.save(existing);
+            throw ApiException.unauthorized("Session timed out after " + props.getSessionIdleTimeoutMinutes() + " minutes of inactivity");
+        }
 
         User user = userRepository.findById(existing.getUserId())
                 .orElseThrow(() -> ApiException.unauthorized("User not found"));
@@ -224,6 +239,66 @@ public class AuthService {
         res.put("gdprSubject", subject);
         res.put("auditRecords", logs);
         return res;
+    }
+
+    @Transactional
+    public Map<String, Object> enableMfa(AuthPrincipal current, String requestId, String ipAddress) {
+        rbacGuard.requireAuthenticated(current);
+        User user = userRepository.findById(current.sub())
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+        String secret = MfaTotpHelper.generateSecret();
+        user.setMfaSecret(secret);
+        user.setMfaEnabled(true);
+        user.setUpdatedAt(Instant.now());
+        userRepository.save(user);
+
+        eventBus.publish("security.mfa_enabled", user.getTenantId(), user.getVendorId(),
+                Map.of("id", user.getId(), "email", user.getEmail()),
+                user.getId(), user.getEmail(), requestId, ipAddress);
+
+        return Map.of(
+                "mfaEnabled", true,
+                "secret", secret,
+                "otpauthUri", "otpauth://totp/CommerceCore:" + user.getEmail() + "?secret=" + secret + "&issuer=CommerceCore"
+        );
+    }
+
+    public Map<String, Object> verifyMfa(AuthPrincipal current, String code) {
+        rbacGuard.requireAuthenticated(current);
+        User user = userRepository.findById(current.sub())
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+        boolean valid = user.isMfaEnabled() && MfaTotpHelper.verifyCode(user.getMfaSecret(), code);
+        if (!valid) {
+            throw ApiException.unauthorized("Invalid MFA verification code");
+        }
+        return Map.of("verified", true);
+    }
+
+    @Transactional
+    public Map<String, Object> eraseMyData(AuthPrincipal current, String requestId, String ipAddress) {
+        rbacGuard.requireAuthenticated(current);
+        User user = userRepository.findById(current.sub())
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+        String originalEmail = user.getEmail();
+        user.setName("GDPR Anonymized User");
+        user.setEmail("deleted_" + user.getId() + "@anonymized.gdpr");
+        user.setActive(false);
+        user.setMfaEnabled(false);
+        user.setMfaSecret(null);
+        user.setUpdatedAt(Instant.now());
+        userRepository.save(user);
+
+        Instant now = Instant.now();
+        for (RefreshToken rt : refreshTokenRepository.findByUserIdAndRevokedAtIsNull(user.getId())) {
+            rt.setRevokedAt(now);
+            refreshTokenRepository.save(rt);
+        }
+
+        eventBus.publish("compliance.gdpr_erasure", user.getTenantId(), user.getVendorId(),
+                Map.of("id", user.getId(), "anonymized", true, "retainedFinancialAuditYears", 7),
+                user.getId(), originalEmail, requestId, ipAddress);
+
+        return Map.of("erased", true, "userId", user.getId(), "status", "ANONYMIZED");
     }
 
     private Map<String, Object> issueTokenBundle(User user, String familyId, String requestId, String ipAddress, String eventName) {

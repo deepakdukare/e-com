@@ -12,6 +12,7 @@ public class AppProperties {
     private String aesKey = "commerce-core-aes-256-encryption-key-2026";
     private long accessTtlSeconds = 900;
     private long refreshTtlDays = 7;
+    private long sessionIdleTimeoutMinutes = 30;
     private String corsOrigins = "http://localhost:5173,http://127.0.0.1:5173";
     private boolean seedDemoData = true;
     private int rateLimitAuth = 1000;
@@ -31,6 +32,9 @@ public class AppProperties {
 
     public long getRefreshTtlDays() { return refreshTtlDays; }
     public void setRefreshTtlDays(long refreshTtlDays) { this.refreshTtlDays = refreshTtlDays; }
+
+    public long getSessionIdleTimeoutMinutes() { return sessionIdleTimeoutMinutes; }
+    public void setSessionIdleTimeoutMinutes(long sessionIdleTimeoutMinutes) { this.sessionIdleTimeoutMinutes = sessionIdleTimeoutMinutes; }
 
     public String getCorsOrigins() { return corsOrigins; }
     public void setCorsOrigins(String corsOrigins) { this.corsOrigins = corsOrigins; }

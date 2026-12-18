@@ -40,7 +40,7 @@ public class AuthController {
                                      HttpServletRequest request,
                                      HttpServletResponse response) {
         Map<String, Object> result = authService.login(
-                body.get("email"), body.get("password"),
+                body.get("email"), body.get("password"), body.get("mfaCode"),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         attachSessionCookies(response, result);
         return result;
@@ -78,7 +78,7 @@ public class AuthController {
                                        HttpServletResponse response) {
         String token = (body != null && body.get("refreshToken") != null) ? body.get("refreshToken") : cookieToken;
         authService.logout(token);
-        setCookie(response, "refreshToken", "", true, "/api/v1/auth", 0);
+        setCookie(response, "refreshToken", "", true, "/api", 0);
         return Map.of("success", true);
     }
 
@@ -107,6 +107,28 @@ public class AuthController {
     @GetMapping("/export-my-data")
     public Map<String, Object> exportMyData(@AuthenticationPrincipal AuthPrincipal user) {
         return authService.exportMyData(user);
+    }
+
+    @DeleteMapping("/me")
+    public Map<String, Object> eraseMyData(@AuthenticationPrincipal AuthPrincipal user,
+                                           HttpServletRequest request,
+                                           HttpServletResponse response) {
+        Map<String, Object> res = authService.eraseMyData(
+                user, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
+        setCookie(response, "refreshToken", "", true, "/api", 0);
+        return res;
+    }
+
+    @PostMapping("/mfa/enable")
+    public Map<String, Object> enableMfa(@AuthenticationPrincipal AuthPrincipal user,
+                                         HttpServletRequest request) {
+        return authService.enableMfa(user, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
+    }
+
+    @PostMapping("/mfa/verify")
+    public Map<String, Object> verifyMfa(@AuthenticationPrincipal AuthPrincipal user,
+                                         @RequestBody Map<String, String> body) {
+        return authService.verifyMfa(user, body.get("code"));
     }
 
     private void attachSessionCookies(HttpServletResponse response, Map<String, Object> bundle) {

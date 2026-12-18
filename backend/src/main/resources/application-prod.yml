@@ -1,9 +1,18 @@
+server:
+  ssl:
+    enabled: ${SSL_ENABLED:false}
+    enabled-protocols: TLSv1.3
+    protocol: TLSv1.3
+
 spring:
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://postgres:5432/ecommerce_platform}
     driver-class-name: org.postgresql.Driver
     username: ${PGUSER:postgres}
     password: ${PGPASSWORD:postgres}
+    hikari:
+      minimum-idle: 20
+      maximum-pool-size: 100
   jpa:
     hibernate:
       ddl-auto: update

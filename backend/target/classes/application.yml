@@ -28,10 +28,12 @@ management:
         include: health,info,prometheus,metrics
 
 app:
-  jwt:
-    access-secret: ${JWT_ACCESS_SECRET:dev-access-secret-change-in-production-32bytes}
-    access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
-    refresh-expiration-days: ${JWT_REFRESH_EXPIRATION_DAYS:7}
-  security:
-    encryption-key: ${AES_ENCRYPTION_KEY:dev-aes-256-encryption-key-change-in-prod}
-    cors-origins: ${CORS_ORIGIN:http://localhost:5173,http://localhost:3000}
+  jwt-secret: ${JWT_ACCESS_SECRET:commerce-core-dev-jwt-secret-key-2026-minimum-32-chars}
+  jwt-previous-secret: ${JWT_PREVIOUS_SECRET:commerce-core-prev-jwt-secret-key-2025-minimum-32-chars}
+  aes-key: ${AES_ENCRYPTION_KEY:commerce-core-aes-256-encryption-key-2026}
+  access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:900}
+  refresh-ttl-days: ${JWT_REFRESH_TTL_DAYS:7}
+  cors-origins: ${CORS_ORIGIN:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000}
+  seed-demo-data: ${SEED_DEMO_DATA:true}
+  rate-limit-auth: ${RATE_LIMIT_AUTH:1000}
+  rate-limit-anon: ${RATE_LIMIT_ANON:100}

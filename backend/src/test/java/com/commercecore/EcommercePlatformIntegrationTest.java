@@ -531,4 +531,89 @@ class EcommercePlatformIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].changes").isMap());
     }
+
+    @Test
+    void section5SecurityControlsAndRequestExampleVerified() throws Exception {
+        // 1. Login Set-Cookie attributes (HttpOnly, SameSite=Lax, Max-Age=604800) & JWT payload claims + 15m TTL
+        MvcResult loginRes = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"owner@apexelectronics.io\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().stringValues("Set-Cookie", hasItem(allOf(
+                        containsString("refreshToken="),
+                        containsString("HttpOnly"),
+                        containsString("SameSite=Lax"),
+                        containsString("Max-Age=604800")
+                ))))
+                .andExpect(header().stringValues("Set-Cookie", hasItem(allOf(
+                        containsString("XSRF-TOKEN="),
+                        containsString("SameSite=Lax")
+                ))))
+                .andReturn();
+
+        JsonNode loginJson = objectMapper.readTree(loginRes.getResponse().getContentAsString());
+        String accessToken = loginJson.get("accessToken").asText();
+        String refreshToken = loginJson.get("refreshToken").asText();
+        String csrfToken = loginJson.get("csrfToken").asText();
+
+        String[] jwtParts = accessToken.split("\\.");
+        assertEquals(3, jwtParts.length);
+        JsonNode jwtHeader = objectMapper.readTree(java.util.Base64.getUrlDecoder().decode(jwtParts[0]));
+        JsonNode jwtPayload = objectMapper.readTree(java.util.Base64.getUrlDecoder().decode(jwtParts[1]));
+        assertEquals("HS256", jwtHeader.get("alg").asText());
+        assertNotNull(jwtHeader.get("kid").asText());
+        assertEquals("usr_apex_owner", jwtPayload.get("sub").asText());
+        assertEquals("vend_apex", jwtPayload.get("vendor_id").asText());
+        assertTrue(jwtPayload.has("roles"));
+        assertTrue(jwtPayload.has("permissions"));
+        assertEquals(900L, jwtPayload.get("exp").asLong() - jwtPayload.get("iat").asLong());
+
+        // 2. Section 5.4 Exact Request/Response Format + OWASP & RateLimit headers (1000 auth limit)
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .header("Origin", "http://localhost:5173")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Product Name\",\"description\":\"Product description\",\"price\":29.99,\"sku\":\"PROD-001\",\"status\":\"draft\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("Content-Security-Policy", "default-src 'self'"))
+                .andExpect(header().string("X-RateLimit-Limit", "1000"))
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andExpect(jsonPath("$.id").isNotEmpty())
+                .andExpect(jsonPath("$.vendorId").value("vend_apex"))
+                .andExpect(jsonPath("$.name").value("Product Name"))
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty())
+                .andExpect(jsonPath("$._links.self.href").isNotEmpty())
+                .andExpect(jsonPath("$._links.items.href").isNotEmpty());
+
+        // 3. CORS blocks disallowed origin
+        mockMvc.perform(options("/api/v1/vendors/vend_apex/products")
+                        .header("Origin", "http://evil.example")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+
+        // 4. Double-submit CSRF enforcement when cookies are present
+        Cookie rfCookie = new Cookie("refreshToken", refreshToken);
+        Cookie xsrfCookie = new Cookie("XSRF-TOKEN", csrfToken);
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .cookie(rfCookie, xsrfCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"CSRF Fail\",\"sku\":\"CSRF-01\",\"price\":10}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("CSRF_TOKEN_INVALID"));
+
+        // 5. Unauthenticated rate limiting (100 req/min -> 101st returns 429)
+        for (int i = 0; i < 100; i++) {
+            mockMvc.perform(get("/api/v1/vendors")
+                            .with(req -> { req.setRemoteAddr("10.99.99.99"); return req; }))
+                    .andExpect(header().string("X-RateLimit-Limit", "100"));
+        }
+        mockMvc.perform(get("/api/v1/vendors")
+                        .with(req -> { req.setRemoteAddr("10.99.99.99"); return req; }))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error.code").value("RATE_LIMIT_EXCEEDED"));
+    }
 }

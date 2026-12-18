@@ -4,10 +4,11 @@ import com.commercecore.exception.GlobalExceptionHandler;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.RbacGuard;
 import com.commercecore.service.AuthService;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -111,15 +112,17 @@ public class AuthController {
     private void attachSessionCookies(HttpServletResponse response, Map<String, Object> bundle) {
         String refresh = String.valueOf(bundle.get("refreshToken"));
         String csrf = String.valueOf(bundle.get("csrfToken"));
-        setCookie(response, "refreshToken", refresh, true, "/api/v1/auth", 7 * 24 * 3600);
+        setCookie(response, "refreshToken", refresh, true, "/api", 7 * 24 * 3600);
         setCookie(response, "XSRF-TOKEN", csrf, false, "/", 7 * 24 * 3600);
     }
 
     private void setCookie(HttpServletResponse response, String name, String value, boolean httpOnly, String path, int maxAge) {
-        Cookie c = new Cookie(name, value);
-        c.setHttpOnly(httpOnly);
-        c.setPath(path);
-        c.setMaxAge(maxAge);
-        response.addCookie(c);
+        ResponseCookie cookie = ResponseCookie.from(name, value)
+                .httpOnly(httpOnly)
+                .path(path)
+                .maxAge(maxAge)
+                .sameSite("Lax")
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 }

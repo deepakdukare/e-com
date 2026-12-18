@@ -25,14 +25,16 @@ public class SecurityFilters extends OncePerRequestFilter {
     private final AppProperties props;
     private final MetricsRegistry metrics;
     private final ObjectMapper objectMapper;
+    private final JwtKeyRing jwtKeyRing;
     private final ConcurrentHashMap<String, WindowCounter> rateWindows = new ConcurrentHashMap<>();
 
     private record WindowCounter(long windowStartMs, AtomicInteger count) {}
 
-    public SecurityFilters(AppProperties props, MetricsRegistry metrics, ObjectMapper objectMapper) {
+    public SecurityFilters(AppProperties props, MetricsRegistry metrics, ObjectMapper objectMapper, JwtKeyRing jwtKeyRing) {
         this.props = props;
         this.metrics = metrics;
         this.objectMapper = objectMapper;
+        this.jwtKeyRing = jwtKeyRing;
     }
 
     @Override
@@ -51,17 +53,29 @@ public class SecurityFilters extends OncePerRequestFilter {
         response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
         response.setHeader("X-XSS-Protection", "1; mode=block");
         response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+        response.setHeader("Content-Security-Policy", "default-src 'self'");
 
         long startNs = System.nanoTime();
         String path = request.getRequestURI();
 
-        // Rate limiting (1000 req/min authenticated, 100 req/min unauthenticated)
-        if (!"/api/v1/health".equals(path) && !"/metrics".equals(path)) {
-            boolean hasAuth = request.getHeader("Authorization") != null && request.getHeader("Authorization").startsWith("Bearer ");
-            int limit = hasAuth ? props.getRateLimitAuth() : props.getRateLimitAnon();
+        // Rate limiting (1000 req/min per authenticated user, 100 req/min for unauthenticated IP)
+        if (!"/api/v1/health".equals(path) && !"/api/v2/health".equals(path) && !"/metrics".equals(path)) {
+            String authHeader = request.getHeader("Authorization");
+            String principalKey = null;
+            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                try {
+                    principalKey = jwtKeyRing.verifyAccessToken(authHeader.substring(7).trim()).sub();
+                } catch (Exception ignored) {
+                }
+            }
+            boolean isAuthenticated = principalKey != null;
+            int limit = isAuthenticated ? props.getRateLimitAuth() : props.getRateLimitAnon();
             String clientIp = request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
-            String bucketKey = (hasAuth ? "auth:" : "anon:") + clientIp;
-            if (!allowRequest(bucketKey, limit)) {
+            String bucketKey = isAuthenticated ? "user:" + principalKey : "anon:" + clientIp;
+            int currentCount = incrementAndGetCount(bucketKey);
+            response.setHeader("X-RateLimit-Limit", String.valueOf(limit));
+            response.setHeader("X-RateLimit-Remaining", String.valueOf(Math.max(0, limit - currentCount)));
+            if (currentCount > limit) {
                 writeJsonError(response, 429, "RATE_LIMIT_EXCEEDED", "Too many requests", requestId);
                 return;
             }
@@ -70,13 +84,13 @@ public class SecurityFilters extends OncePerRequestFilter {
         // Double-submit CSRF protection for state-changing requests when session cookies exist
         String method = request.getMethod();
         boolean isMutating = "POST".equals(method) || "PUT".equals(method) || "PATCH".equals(method) || "DELETE".equals(method);
-        if (isMutating && !path.startsWith("/api/v1/auth/login") && !path.startsWith("/api/v1/auth/register")
-                && !path.startsWith("/api/v1/auth/refresh")) {
+        boolean isPublicAuth = path.endsWith("/auth/login") || path.endsWith("/auth/register") || path.endsWith("/auth/refresh");
+        if (isMutating && !isPublicAuth) {
             String xsrfCookie = readCookie(request, "XSRF-TOKEN");
             String refreshCookie = readCookie(request, "refreshToken");
             String csrfHeader = request.getHeader("X-CSRF-Token");
-            if (xsrfCookie != null && refreshCookie != null && csrfHeader != null && !xsrfCookie.equals(csrfHeader)) {
-                writeJsonError(response, 403, "CSRF_TOKEN_INVALID", "Invalid CSRF token", requestId);
+            if (xsrfCookie != null && refreshCookie != null && (csrfHeader == null || !xsrfCookie.equals(csrfHeader))) {
+                writeJsonError(response, 403, "CSRF_TOKEN_INVALID", "Invalid or missing CSRF token", requestId);
                 return;
             }
         }
@@ -91,7 +105,7 @@ public class SecurityFilters extends OncePerRequestFilter {
         }
     }
 
-    private boolean allowRequest(String key, int limit) {
+    private int incrementAndGetCount(String key) {
         long now = System.currentTimeMillis();
         WindowCounter counter = rateWindows.compute(key, (k, existing) -> {
             if (existing == null || now - existing.windowStartMs() >= 60_000L) {
@@ -100,7 +114,7 @@ public class SecurityFilters extends OncePerRequestFilter {
             existing.count().incrementAndGet();
             return existing;
         });
-        return counter.count().get() <= limit;
+        return counter.count().get();
     }
 
     private String readCookie(HttpServletRequest request, String name) {

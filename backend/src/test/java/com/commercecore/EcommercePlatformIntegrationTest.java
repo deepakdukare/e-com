@@ -455,4 +455,80 @@ class EcommercePlatformIntegrationTest {
 
         assertTrue(archivedRecordRepository.count() >= 3);
     }
+
+    @Test
+    void sections4And5FunctionalModulesVersioningAndFrontendDtosVerified() throws Exception {
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+
+        // 1. Section 5.1 URL Versioning (/api/v1 & /api/v2) + Frontend AuthUser contract + explicit permissions
+        mockMvc.perform(get("/api/v2/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.versions", hasItems("v1", "v2")));
+
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.id").value("usr_admin"))
+                .andExpect(jsonPath("$.user.tenantId").value("platform"))
+                .andExpect(jsonPath("$.user.permissions", hasItems("analytics:read", "orders:manage", "products:price_write", "shipments:create")));
+
+        // 2. Section 4.1.4 Date-only cursor format compatibility (eyJpZCI6IDEwMDUsICJjcmVhdGVkX2F0IjogIjIwMjQtMDEtMTUifQ==)
+        mockMvc.perform(get("/api/v2/vendors/vend_apex/products?limit=20&cursor=eyJpZCI6IDEwMDUsICJjcmVhdGVkX2F0IjogIjIwMjQtMDEtMTUifQ==")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+
+        // 3. Section 4.4 BI Dashboard DTO alignment for AnalyticsDashboard.tsx
+        mockMvc.perform(get("/api/v1/analytics/inventory/health?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalOnHand").isNumber())
+                .andExpect(jsonPath("$.turnoverItems[0].skuCode").isNotEmpty());
+
+        mockMvc.perform(get("/api/v1/analytics/orders/performance?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancellationRate").isNumber())
+                .andExpect(jsonPath("$.failureCount").isNumber());
+
+        mockMvc.perform(get("/api/v1/analytics/products/analytics?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.topSellers[0].grossMargin").isNumber());
+
+        mockMvc.perform(get("/api/v1/analytics/customers/insights?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estimatedCac").isNumber())
+                .andExpect(jsonPath("$.topCustomers[0].orders").isNumber());
+
+        mockMvc.perform(get("/api/v1/analytics/financial/reports?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.grossMarginPct").isNumber())
+                .andExpect(jsonPath("$.projected30DayRevenue").isNumber());
+
+        // 4. Section 4.4.4 CSV Export & Section 4.3/5.1 Order HATEOAS + MetricsSummary routes
+        mockMvc.perform(get("/api/v1/analytics/export/sales?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("orderNumber")));
+
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/orders")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0]._links.self.href").isNotEmpty());
+
+        mockMvc.perform(get("/api/v1/metrics/summary")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.uptimeSeconds").isNumber())
+                .andExpect(jsonPath("$.routes").isArray());
+
+        mockMvc.perform(get("/api/v1/audit-logs?limit=5")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].changes").isMap());
+    }
 }

@@ -1,5 +1,6 @@
 package com.commercecore.exception;
 
+import com.commercecore.security.AuthPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Map<String, Object>> handleApiException(ApiException ex, HttpServletRequest request) {
+        logContext("warn", ex.getCode(), ex.getMessage(), request, ex);
         return buildError(ex.getStatus(), ex.getCode(), ex.getMessage(), ex.getDetails(), request);
     }
 
@@ -32,24 +34,46 @@ public class GlobalExceptionHandler {
         List<Map<String, String>> fields = ex.getBindingResult().getFieldErrors().stream()
                 .map(this::toFieldError)
                 .toList();
+        logContext("warn", "VALIDATION_ERROR", "Request validation failed", request, ex);
         return buildError(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Request validation failed", fields, request);
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class, IllegalArgumentException.class})
     public ResponseEntity<Map<String, Object>> handleBadRequest(Exception ex, HttpServletRequest request) {
-        return buildError(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage(), null, request);
+        String safeMessage = (ex instanceof HttpMessageNotReadableException)
+                ? "Malformed JSON request payload"
+                : "Invalid request parameter";
+        logContext("warn", "VALIDATION_ERROR", ex.getMessage(), request, ex);
+        return buildError(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", safeMessage, null, request);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleConflict(DataIntegrityViolationException ex, HttpServletRequest request) {
+        logContext("warn", "CONFLICT", "Constraint violation", request, ex);
         return buildError(HttpStatus.CONFLICT, "CONFLICT", "Resource conflicts with an existing record", null, request);
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleUnhandled(Exception ex, HttpServletRequest request) {
-        String requestId = resolveRequestId(request);
-        log.error("Unhandled error on {} {} [requestId={}]", request.getMethod(), request.getRequestURI(), requestId, ex);
+        logContext("error", "INTERNAL_ERROR", ex.getMessage(), request, ex);
         return buildError(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An internal server error occurred", null, request);
+    }
+
+    private void logContext(String level, String code, String details, HttpServletRequest request, Exception ex) {
+        String requestId = resolveRequestId(request);
+        String operation = request.getMethod() + " " + request.getRequestURI();
+        String user = "anonymous";
+        Object authAttr = request.getAttribute("authUser");
+        if (authAttr instanceof AuthPrincipal principal) {
+            user = principal.email() + " (" + principal.sub() + ")";
+        }
+        if ("error".equals(level)) {
+            log.error("Error code={} operation=\"{}\" user=\"{}\" requestId={} details=\"{}\"",
+                    code, operation, user, requestId, details, ex);
+        } else {
+            log.warn("Handled error code={} operation=\"{}\" user=\"{}\" requestId={} details=\"{}\"",
+                    code, operation, user, requestId, details);
+        }
     }
 
     private Map<String, String> toFieldError(FieldError err) {

@@ -24,30 +24,30 @@ public class ApiException extends RuntimeException {
     public Object getDetails() { return details; }
 
     public static ApiException badRequest(String code, String message) {
-        return new ApiException(HttpStatus.BAD_REQUEST, code, message);
+        return new ValidationError(code, message);
     }
 
     public static ApiException badRequest(String code, String message, Object details) {
-        return new ApiException(HttpStatus.BAD_REQUEST, code, message, details);
+        return new ValidationError(code, message, details);
     }
 
     public static ApiException unauthorized(String message) {
-        return new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", message);
+        return new UnauthorizedError(message);
     }
 
     public static ApiException forbidden(String message) {
-        return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", message);
+        return new AppError(HttpStatus.FORBIDDEN, "FORBIDDEN", message);
     }
 
     public static ApiException notFound(String message) {
-        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message);
+        return new NotFoundError(message);
     }
 
     public static ApiException conflict(String code, String message) {
-        return new ApiException(HttpStatus.CONFLICT, code, message);
+        return new AppError(HttpStatus.CONFLICT, code, message);
     }
 
     public static ApiException tooManyRequests(String message) {
-        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMIT_EXCEEDED", message);
+        return new AppError(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMIT_EXCEEDED", message);
     }
 }

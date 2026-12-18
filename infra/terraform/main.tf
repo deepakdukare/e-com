@@ -73,3 +73,35 @@ resource "aws_elasticache_replication_group" "redis" {
   at_rest_encryption_enabled = true
   transit_encryption_enabled = true
 }
+
+resource "aws_sqs_queue" "domain_events" {
+  name                      = "commercecore-${var.environment}-domain-events.fifo"
+  fifo_queue                = true
+  kms_master_key_id         = aws_kms_key.platform_kms.arn
+  message_retention_seconds = 1209600
+}
+
+resource "aws_iam_role" "eks_cluster" {
+  name = "commercecore-${var.environment}-eks-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = { Service = "eks.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_eks_cluster" "platform" {
+  name     = "commercecore-${var.environment}-eks"
+  role_arn = aws_iam_role.eks_cluster.arn
+  vpc_config {
+    subnet_ids = var.subnet_ids
+  }
+}
+
+variable "subnet_ids" {
+  type    = list(string)
+  default = []
+}

@@ -3,6 +3,7 @@ com\commercecore\controller\AnalyticsController.class
 com\commercecore\controller\OrderController.class
 com\commercecore\repository\CategoryRepository.class
 com\commercecore\security\AuthPrincipal.class
+com\commercecore\exception\AppError.class
 com\commercecore\repository\InventoryLevelRepository.class
 com\commercecore\infrastructure\CacheService.class
 com\commercecore\service\AuthService.class
@@ -17,6 +18,7 @@ com\commercecore\domain\ArchivedRecord.class
 com\commercecore\service\DataArchivalService.class
 com\commercecore\service\AnalyticsService$SellerAgg.class
 com\commercecore\domain\Vendor.class
+com\commercecore\exception\NotFoundError.class
 com\commercecore\security\RbacGuard.class
 com\commercecore\controller\InventoryController.class
 com\commercecore\security\AesGcmEncryption.class
@@ -24,6 +26,7 @@ com\commercecore\repository\ArchivedRecordRepository.class
 com\commercecore\repository\WarehouseRepository.class
 com\commercecore\controller\AuditController.class
 com\commercecore\service\OrderService.class
+com\commercecore\exception\ValidationError.class
 com\commercecore\domain\Enums$OrderStatus.class
 com\commercecore\domain\Enums.class
 com\commercecore\repository\StockMovementRepository.class
@@ -38,6 +41,7 @@ com\commercecore\infrastructure\WebSocketGateway.class
 com\commercecore\infrastructure\MetricsRegistry.class
 com\commercecore\exception\GlobalExceptionHandler.class
 com\commercecore\exception\ApiException.class
+com\commercecore\exception\UnauthorizedError.class
 com\commercecore\service\ScheduledWorker.class
 com\commercecore\service\AnalyticsService.class
 com\commercecore\events\DomainEventBus.class

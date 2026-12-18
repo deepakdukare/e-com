@@ -616,4 +616,52 @@ class EcommercePlatformIntegrationTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error.code").value("RATE_LIMIT_EXCEEDED"));
     }
+
+    @Autowired
+    private com.commercecore.events.DomainEventBus domainEventBus;
+
+    @Test
+    void section7PatternsErrorHierarchyAndCompensationVerified() throws Exception {
+        AuthTokens customer = login("customer@shopper.io", "Password123!");
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+
+        // 1. Verify named Error Hierarchy (AppError, ValidationError, NotFoundError, UnauthorizedError)
+        assertInstanceOf(com.commercecore.exception.AppError.class, com.commercecore.exception.ApiException.badRequest("VALIDATION_ERROR", "bad"));
+        assertInstanceOf(com.commercecore.exception.ValidationError.class, com.commercecore.exception.ApiException.badRequest("VALIDATION_ERROR", "bad"));
+        assertInstanceOf(com.commercecore.exception.NotFoundError.class, com.commercecore.exception.ApiException.notFound("missing"));
+        assertInstanceOf(com.commercecore.exception.UnauthorizedError.class, com.commercecore.exception.ApiException.unauthorized("denied"));
+
+        // 2. Client-safe error message on malformed JSON (does not leak Java class names) & requestId context
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .header("X-Request-Id", "req-sec7-trace-001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{invalid-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-Request-Id", "req-sec7-trace-001"))
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.message").value("Malformed JSON request payload"))
+                .andExpect(jsonPath("$.error.requestId").value("req-sec7-trace-001"));
+
+        // 3. Async event handler & Compensation rollback event when item #2 fails out-of-stock (sku_apex_03a is OUT_OF_STOCK)
+        BlockingQueue<String> asyncEvents = new LinkedBlockingQueue<>();
+        domainEventBus.subscribeAsync(evt -> asyncEvents.offer(evt.name()));
+
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/orders")
+                        .header("Authorization", "Bearer " + customer.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Rollback Tester\",\"customerEmail\":\"customer@shopper.io\",\"items\":[{\"skuId\":\"sku_apex_01a\",\"quantity\":1},{\"skuId\":\"sku_apex_03a\",\"quantity\":1}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INSUFFICIENT_STOCK"));
+
+        String compensationEvt = null;
+        for (int i = 0; i < 5; i++) {
+            String next = asyncEvents.poll(2, TimeUnit.SECONDS);
+            if ("order.compensation_rollback".equals(next)) {
+                compensationEvt = next;
+                break;
+            }
+        }
+        assertEquals("order.compensation_rollback", compensationEvt);
+    }
 }

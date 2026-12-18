@@ -116,3 +116,7 @@ CREATE TABLE IF NOT EXISTS partitioned_analytics.audit_logs_part (
 CREATE TABLE IF NOT EXISTS partitioned_analytics.audit_logs_2026_12
   PARTITION OF partitioned_analytics.audit_logs_part
   FOR VALUES FROM ('2026-12-01T00:00:00Z') TO ('2027-01-01T00:00:00Z');
+
+-- Nightly maintenance & slow-query optimization helper (Section 8.2)
+-- Schedule via pg_cron or RDS maintenance job:
+-- SELECT cron.schedule('nightly-vacuum-analyze', '0 3 * * *', $$VACUUM ANALYZE vendors, products, skus, inventory_levels, orders, order_items, audit_logs;$$);

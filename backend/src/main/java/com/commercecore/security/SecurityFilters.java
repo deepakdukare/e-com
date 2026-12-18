@@ -8,6 +8,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -46,6 +47,7 @@ public class SecurityFilters extends OncePerRequestFilter {
                 .orElseGet(() -> UUID.randomUUID().toString());
         request.setAttribute("requestId", requestId);
         response.setHeader("X-Request-Id", requestId);
+        MDC.put("requestId", requestId);
 
         // OWASP security headers
         response.setHeader("X-Content-Type-Options", "nosniff");
@@ -102,6 +104,7 @@ public class SecurityFilters extends OncePerRequestFilter {
                 double durationMs = (System.nanoTime() - startNs) / 1_000_000.0;
                 metrics.recordHttpRequest(method, path, response.getStatus(), durationMs);
             }
+            MDC.remove("requestId");
         }
     }
 

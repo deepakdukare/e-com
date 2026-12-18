@@ -27,7 +27,11 @@ C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\EcommercePlatformApplication.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\events\DomainEventBus.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\exception\ApiException.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\exception\AppError.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\exception\GlobalExceptionHandler.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\exception\NotFoundError.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\exception\UnauthorizedError.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\exception\ValidationError.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\CacheService.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\MetricsRegistry.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\WebSocketGateway.java

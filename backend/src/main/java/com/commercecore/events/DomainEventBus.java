@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -24,6 +25,7 @@ public class DomainEventBus {
 
     private final List<DomainEvent> history = new CopyOnWriteArrayList<>();
     private final List<Consumer<DomainEvent>> listeners = new CopyOnWriteArrayList<>();
+    private final List<Consumer<DomainEvent>> asyncHandlers = new CopyOnWriteArrayList<>();
     private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper;
 
@@ -34,6 +36,10 @@ public class DomainEventBus {
 
     public void subscribe(Consumer<DomainEvent> listener) {
         listeners.add(listener);
+    }
+
+    public void subscribeAsync(Consumer<DomainEvent> handler) {
+        asyncHandlers.add(handler);
     }
 
     public DomainEvent publish(String name, String tenantId, String vendorId, Map<String, Object> payload,
@@ -75,6 +81,14 @@ public class DomainEventBus {
                 listener.accept(event);
             } catch (Exception ignored) {
             }
+        }
+        for (Consumer<DomainEvent> asyncHandler : asyncHandlers) {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    asyncHandler.accept(event);
+                } catch (Exception ignored) {
+                }
+            });
         }
         return event;
     }

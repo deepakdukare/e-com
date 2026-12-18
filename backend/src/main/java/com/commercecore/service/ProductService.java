@@ -72,7 +72,7 @@ public class ProductService {
         ProductStatus status = parseStatusOrNull(statusStr);
         String cacheKey = "products:list:" + vendorId + ":" + safeLimit + ":" + (cursor == null ? "" : cursor) + ":" + status;
 
-        return cacheService.getOrCompute(cacheKey, 60_000L, () -> {
+        return cacheService.getOrCompute(cacheKey, 3_600_000L, () -> {
             List<Product> rows;
             if (cursor != null && !cursor.isBlank()) {
                 CursorToken decoded = decodeCursor(cursor);

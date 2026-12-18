@@ -17,7 +17,14 @@ spec:
       containers:
         - name: worker
           image: ghcr.io/commercecore/ecommerce-api:latest
-          command: ["node", "dist/worker.js"]
+          command: ["java", "-jar", "app.jar"]
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "prod"
+            - name: SEED_DEMO_DATA
+              value: "false"
+            - name: PORT
+              value: "4001"
           resources:
             requests:
               cpu: "500m"

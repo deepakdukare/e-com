@@ -156,6 +156,12 @@ public class OrderService {
             for (ReservedRef ref : reserved) {
                 inventoryService.releaseReservation(ref.skuId(), ref.whId(), ref.qty(), order.getId(), user.email());
             }
+            if (!reserved.isEmpty()) {
+                eventBus.publish("order.compensation_rollback", vendor.getTenantId(), vendor.getId(),
+                        Map.of("orderId", order.getId(), "releasedItems", reserved.size(),
+                                "reason", ex.getMessage() != null ? ex.getMessage() : "Order creation failed"),
+                        user.sub(), user.email(), requestId, ipAddress);
+            }
             throw ex;
         }
 

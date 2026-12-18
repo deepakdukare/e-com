@@ -7,6 +7,7 @@ import com.commercecore.domain.Warehouse;
 import com.commercecore.events.DomainEventBus;
 import com.commercecore.exception.ApiException;
 import com.commercecore.exception.GlobalExceptionHandler;
+import com.commercecore.infrastructure.CacheService;
 import com.commercecore.repository.CategoryRepository;
 import com.commercecore.repository.VendorRepository;
 import com.commercecore.repository.WarehouseRepository;
@@ -31,6 +32,7 @@ public class VendorController {
     private final CategoryRepository categoryRepo;
     private final RbacGuard rbacGuard;
     private final DomainEventBus eventBus;
+    private final CacheService cacheService;
     private final ObjectMapper objectMapper;
 
     public VendorController(VendorRepository vendorRepo,
@@ -38,47 +40,52 @@ public class VendorController {
                             CategoryRepository categoryRepo,
                             RbacGuard rbacGuard,
                             DomainEventBus eventBus,
+                            CacheService cacheService,
                             ObjectMapper objectMapper) {
         this.vendorRepo = vendorRepo;
         this.warehouseRepo = warehouseRepo;
         this.categoryRepo = categoryRepo;
         this.rbacGuard = rbacGuard;
         this.eventBus = eventBus;
+        this.cacheService = cacheService;
         this.objectMapper = objectMapper;
     }
 
     @GetMapping("/categories")
     public Map<String, Object> listCategories(@AuthenticationPrincipal AuthPrincipal user) {
         rbacGuard.requireAuthenticated(user);
-        List<Category> flat = (user.isAdmin() || user.isCustomer())
-                ? categoryRepo.findAllByOrderByNameAsc()
-                : categoryRepo.findByTenantIdOrderByNameAsc(user.tenantId());
+        String scopeKey = (user.isAdmin() || user.isCustomer()) ? "all" : user.tenantId();
+        return cacheService.getOrCompute("categories:" + scopeKey, 3_600_000L, () -> {
+            List<Category> flat = (user.isAdmin() || user.isCustomer())
+                    ? categoryRepo.findAllByOrderByNameAsc()
+                    : categoryRepo.findByTenantIdOrderByNameAsc(user.tenantId());
 
-        Map<String, Map<String, Object>> nodes = new LinkedHashMap<>();
-        for (Category c : flat) {
-            Map<String, Object> node = new LinkedHashMap<>();
-            node.put("id", c.getId());
-            node.put("tenantId", c.getTenantId());
-            node.put("name", c.getName());
-            node.put("slug", c.getSlug());
-            node.put("parentId", c.getParentId());
-            node.put("description", c.getDescription());
-            node.put("children", new ArrayList<Map<String, Object>>());
-            nodes.put(c.getId(), node);
-        }
-
-        List<Map<String, Object>> tree = new ArrayList<>();
-        for (Map<String, Object> node : nodes.values()) {
-            String pid = (String) node.get("parentId");
-            if (pid != null && nodes.containsKey(pid)) {
-                @SuppressWarnings("unchecked")
-                List<Map<String, Object>> children = (List<Map<String, Object>>) nodes.get(pid).get("children");
-                children.add(node);
-            } else {
-                tree.add(node);
+            Map<String, Map<String, Object>> nodes = new LinkedHashMap<>();
+            for (Category c : flat) {
+                Map<String, Object> node = new LinkedHashMap<>();
+                node.put("id", c.getId());
+                node.put("tenantId", c.getTenantId());
+                node.put("name", c.getName());
+                node.put("slug", c.getSlug());
+                node.put("parentId", c.getParentId());
+                node.put("description", c.getDescription());
+                node.put("children", new ArrayList<Map<String, Object>>());
+                nodes.put(c.getId(), node);
             }
-        }
-        return Map.of("data", flat, "tree", tree);
+
+            List<Map<String, Object>> tree = new ArrayList<>();
+            for (Map<String, Object> node : nodes.values()) {
+                String pid = (String) node.get("parentId");
+                if (pid != null && nodes.containsKey(pid)) {
+                    @SuppressWarnings("unchecked")
+                    List<Map<String, Object>> children = (List<Map<String, Object>>) nodes.get(pid).get("children");
+                    children.add(node);
+                } else {
+                    tree.add(node);
+                }
+            }
+            return Map.of("data", flat, "tree", tree);
+        });
     }
 
     @PostMapping("/categories")
@@ -103,6 +110,7 @@ public class VendorController {
         c.setParentId(body.get("parentId"));
         c.setDescription(SecurityFilters.sanitizeHtml(body.get("description")));
         categoryRepo.save(c);
+        cacheService.invalidatePrefix("categories:");
 
         eventBus.publish("category.created", tenantId, user.vendorId(),
                 Map.of("id", c.getId(), "name", c.getName(), "slug", c.getSlug()),
@@ -114,15 +122,18 @@ public class VendorController {
     @GetMapping("/vendors")
     public Map<String, Object> listVendors(@AuthenticationPrincipal AuthPrincipal user) {
         rbacGuard.requireAuthenticated(user);
-        List<Vendor> list;
-        if (user.isAdmin() || user.isCustomer()) {
-            list = vendorRepo.findAll();
-        } else if (user.vendorId() != null) {
-            list = vendorRepo.findById(user.vendorId()).map(List::of).orElse(List.of());
-        } else {
-            list = List.of();
-        }
-        return Map.of("data", list);
+        String scopeKey = (user.isAdmin() || user.isCustomer()) ? "all" : String.valueOf(user.vendorId());
+        return cacheService.getOrCompute("vendors:" + scopeKey, 3_600_000L, () -> {
+            List<Vendor> list;
+            if (user.isAdmin() || user.isCustomer()) {
+                list = vendorRepo.findAll();
+            } else if (user.vendorId() != null) {
+                list = vendorRepo.findById(user.vendorId()).map(List::of).orElse(List.of());
+            } else {
+                list = List.of();
+            }
+            return Map.of("data", list);
+        });
     }
 
     @PostMapping("/vendors")
@@ -153,6 +164,7 @@ public class VendorController {
             }
         }
         vendorRepo.save(v);
+        cacheService.invalidatePrefix("vendors:");
 
         eventBus.publish("vendor.created", v.getTenantId(), v.getId(),
                 Map.of("id", v.getId(), "name", v.getName(), "slug", v.getSlug()),

@@ -69,7 +69,7 @@ public class AnalyticsService {
         Instant to = parseInstantOrNull(toStr);
         String key = "analytics:sales:" + vendorId + ":" + from + ":" + to;
 
-        return cacheService.getOrCompute(key, 30_000L, () -> {
+        return cacheService.getOrCompute(key, 1_800_000L, () -> {
             List<Order> orders = loadOrders(vendorId, from, to);
             List<Order> valid = orders.stream()
                     .filter(o -> o.getStatus() != OrderStatus.CANCELLED && o.getStatus() != OrderStatus.FAILED)

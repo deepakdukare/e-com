@@ -620,6 +620,12 @@ class EcommercePlatformIntegrationTest {
     @Autowired
     private com.commercecore.events.DomainEventBus domainEventBus;
 
+    @Autowired
+    private com.commercecore.repository.RefreshTokenRepository refreshTokenRepository;
+
+    @Autowired
+    private com.commercecore.repository.UserRepository userRepository;
+
     @Test
     void section7PatternsErrorHierarchyAndCompensationVerified() throws Exception {
         AuthTokens customer = login("customer@shopper.io", "Password123!");
@@ -663,5 +669,66 @@ class EcommercePlatformIntegrationTest {
             }
         }
         assertEquals("order.compensation_rollback", compensationEvt);
+    }
+
+    @Test
+    void section9MfaIdleTimeoutAndGdprErasureVerified() throws Exception {
+        // Register temporary user for MFA + Idle Timeout + GDPR Erasure tests
+        MvcResult regRes = mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Sec9 Tester\",\"email\":\"sec9@test.io\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode regJson = objectMapper.readTree(regRes.getResponse().getContentAsString());
+        String accessToken = regJson.get("accessToken").asText();
+        String refreshToken = regJson.get("refreshToken").asText();
+        String userId = regJson.get("user").get("id").asText();
+
+        // 1. Enable RFC 6238 TOTP MFA
+        MvcResult mfaRes = mockMvc.perform(post("/api/v1/auth/mfa/enable")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mfaEnabled").value(true))
+                .andExpect(jsonPath("$.secret").isNotEmpty())
+                .andReturn();
+        String secret = objectMapper.readTree(mfaRes.getResponse().getContentAsString()).get("secret").asText();
+
+        // Login without mfaCode rejected -> MFA_REQUIRED
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"sec9@test.io\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("MFA_REQUIRED"));
+
+        // Login with valid TOTP code succeeds
+        String totp = com.commercecore.security.MfaTotpHelper.currentCode(secret);
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"sec9@test.io\",\"password\":\"Password123!\",\"mfaCode\":\"" + totp + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty());
+
+        // 2. 30-min Idle Timeout enforcement on refresh token
+        var activeTokens = refreshTokenRepository.findByUserIdAndRevokedAtIsNull(userId);
+        assertFalse(activeTokens.isEmpty());
+        for (var rt : activeTokens) {
+            rt.setLastActiveAt(Instant.now().minus(35, ChronoUnit.MINUTES));
+            refreshTokenRepository.save(rt);
+        }
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + refreshToken + "\"}"))
+                .andExpect(status().isUnauthorized());
+
+        // 3. GDPR Right to Erasure / Anonymization
+        mockMvc.perform(delete("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.erased").value(true))
+                .andExpect(jsonPath("$.status").value("ANONYMIZED"));
+
+        var anonymized = userRepository.findById(userId).orElseThrow();
+        assertFalse(anonymized.isActive());
+        assertTrue(anonymized.getEmail().endsWith("@anonymized.gdpr"));
     }
 }

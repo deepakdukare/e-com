@@ -3,13 +3,14 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   BookmarkCheck,
+  Building,
   History,
   PlusCircle,
 } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 import { apiRequest } from '../api/client';
 import { AppDispatch, RootState } from '../store';
-import { showToast } from '../store/platformSlice';
+import { fetchWarehouses, showToast } from '../store/platformSlice';
 import { InventoryLevel, StockMovement } from '../types/api';
 
 const STATE_BADGE: Record<InventoryLevel['state'], string> = {
@@ -35,10 +36,16 @@ export function InventoryModule() {
   const [activeSkuId, setActiveSkuId] = useState('');
   const [activeSkuCode, setActiveSkuCode] = useState('');
 
+  const [showNewWh, setShowNewWh] = useState(false);
+  const [whName, setWhName] = useState('');
+  const [whCode, setWhCode] = useState('');
+  const [whLocation, setWhLocation] = useState('');
+
   const [adjustTarget, setAdjustTarget] = useState<InventoryLevel | null>(null);
   const [adjustDelta, setAdjustDelta] = useState(10);
   const [adjustReason, setAdjustReason] = useState('Restock receipt');
   const [adjustReorderPoint, setAdjustReorderPoint] = useState(10);
+  const [adjustExpiryDate, setAdjustExpiryDate] = useState('');
   const [markDiscontinued, setMarkDiscontinued] = useState(false);
 
   const [reserveTarget, setReserveTarget] = useState<InventoryLevel | null>(null);
@@ -73,6 +80,24 @@ export function InventoryModule() {
     loadInventory();
   }, [loadInventory]);
 
+  const handleCreateWarehouse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiRequest(`/vendors/${selectedVendorId}/warehouses`, {
+        method: 'POST',
+        body: JSON.stringify({ name: whName, code: whCode, location: whLocation }),
+      });
+      dispatch(showToast({ type: 'success', message: 'Warehouse added' }));
+      setShowNewWh(false);
+      setWhName('');
+      setWhCode('');
+      setWhLocation('');
+      dispatch(fetchWarehouses(selectedVendorId));
+    } catch (err) {
+      dispatch(showToast({ type: 'error', message: (err as Error).message }));
+    }
+  };
+
   const handleAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustTarget) return;
@@ -85,11 +110,13 @@ export function InventoryModule() {
           reason: adjustReason,
           reorderPoint: Number(adjustReorderPoint),
           markDiscontinued,
+          expiryDate: adjustExpiryDate ? new Date(adjustExpiryDate).toISOString() : undefined,
         }),
       });
       dispatch(showToast({ type: 'success', message: 'Inventory level updated' }));
       setAdjustTarget(null);
       setMarkDiscontinued(false);
+      setAdjustExpiryDate('');
       loadInventory();
     } catch (err) {
       dispatch(showToast({ type: 'error', message: (err as Error).message }));
@@ -161,24 +188,38 @@ export function InventoryModule() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Real-Time Inventory Tracking</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Real-Time Inventory Tracking
+          </h1>
           <p className="text-sm text-slate-400">
             Multi-warehouse stock allocation, reservations, expiry/reorder alerts, transfers &amp; audit logs.
           </p>
         </div>
 
-        <select
-          value={warehouseFilter}
-          onChange={(e) => setWarehouseFilter(e.target.value)}
-          className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 text-sm text-white"
-        >
-          <option value="">All Warehouses</option>
-          {warehouses.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.code} — {w.name}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={warehouseFilter}
+            onChange={(e) => setWarehouseFilter(e.target.value)}
+            className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-white"
+          >
+            <option value="">All Warehouses</option>
+            {warehouses.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.code} — {w.name}
+              </option>
+            ))}
+          </select>
+
+          {canWrite && (
+            <button
+              onClick={() => setShowNewWh(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs font-medium text-white transition"
+            >
+              <Building className="h-3.5 w-3.5" />
+              Add Warehouse
+            </button>
+          )}
+        </div>
       </div>
 
       {alerts.length > 0 && (
@@ -212,15 +253,19 @@ export function InventoryModule() {
                 <th className="px-5 py-3 text-right">On Hand</th>
                 <th className="px-5 py-3 text-right">Reserved</th>
                 <th className="px-5 py-3 text-right">Available</th>
-                <th className="px-5 py-3">State</th>
+                <th className="px-5 py-3">State &amp; Threshold</th>
                 <th className="px-5 py-3 text-right">Operations</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-slate-800 tabular-nums">
               {levels.map((lvl) => {
                 const available = lvl.quantity - lvl.reservedQuantity;
+                const pct = Math.min(
+                  100,
+                  Math.round((available / Math.max(1, lvl.reorderPoint * 2)) * 100)
+                );
                 return (
-                  <tr key={lvl.id} className="hover:bg-slate-800/30">
+                  <tr key={lvl.id} className="hover:bg-slate-800/30 transition">
                     <td className="px-5 py-3.5">
                       <div className="font-mono text-xs text-indigo-300">
                         {lvl.skuCode}
@@ -239,11 +284,25 @@ export function InventoryModule() {
                       {available}
                     </td>
                     <td className="px-5 py-3.5">
-                      <span
-                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${STATE_BADGE[lvl.state]}`}
-                      >
-                        {lvl.state}
-                      </span>
+                      <div className="flex flex-col gap-1">
+                        <span
+                          className={`w-fit text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${STATE_BADGE[lvl.state]}`}
+                        >
+                          {lvl.state}
+                        </span>
+                        <div className="w-24 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full ${
+                              available <= 0
+                                ? 'bg-rose-500'
+                                : available <= lvl.reorderPoint
+                                  ? 'bg-amber-400'
+                                  : 'bg-emerald-400'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
                     </td>
                     <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
                       {canWrite && (
@@ -252,6 +311,9 @@ export function InventoryModule() {
                             onClick={() => {
                               setAdjustTarget(lvl);
                               setAdjustReorderPoint(lvl.reorderPoint);
+                              setAdjustExpiryDate(
+                                lvl.expiryDate ? lvl.expiryDate.slice(0, 10) : ''
+                              );
                             }}
                             className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
                           >
@@ -298,11 +360,67 @@ export function InventoryModule() {
         </div>
       </div>
 
+      {showNewWh && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleCreateWarehouse}
+            className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-sm w-full space-y-4"
+          >
+            <h3 className="text-lg font-bold text-white">Add Vendor Warehouse</h3>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Warehouse Name</label>
+              <input
+                required
+                value={whName}
+                onChange={(e) => setWhName(e.target.value)}
+                placeholder="Midwest Logistics Hub"
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Code</label>
+              <input
+                required
+                value={whCode}
+                onChange={(e) => setWhCode(e.target.value)}
+                placeholder="ORD-03"
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Location</label>
+              <input
+                required
+                value={whLocation}
+                onChange={(e) => setWhLocation(e.target.value)}
+                placeholder="Chicago, IL"
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowNewWh(false)}
+                className="px-4 py-2 text-xs rounded-lg border border-slate-700 text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white"
+              >
+                Create Warehouse
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {adjustTarget && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <form
             onSubmit={handleAdjust}
-            className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-sm w-full space-y-4"
+            className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-sm w-full space-y-4"
           >
             <h3 className="text-lg font-bold text-white">
               Adjust Stock: {adjustTarget.skuCode}
@@ -321,15 +439,26 @@ export function InventoryModule() {
                 className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
               />
             </div>
-            <div>
-              <label className="block text-xs text-slate-300 mb-1">Reorder Point</label>
-              <input
-                type="number"
-                min={0}
-                value={adjustReorderPoint}
-                onChange={(e) => setAdjustReorderPoint(Number(e.target.value))}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Reorder Point</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={adjustReorderPoint}
+                  onChange={(e) => setAdjustReorderPoint(Number(e.target.value))}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Batch Expiry</label>
+                <input
+                  type="date"
+                  value={adjustExpiryDate}
+                  onChange={(e) => setAdjustExpiryDate(e.target.value)}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-xs text-slate-300 mb-1">Reason</label>
@@ -367,10 +496,10 @@ export function InventoryModule() {
       )}
 
       {reserveTarget && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <form
             onSubmit={handleReserve}
-            className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-sm w-full space-y-4"
+            className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-sm w-full space-y-4"
           >
             <h3 className="text-lg font-bold text-white">
               Reserve Stock: {reserveTarget.skuCode}
@@ -408,10 +537,10 @@ export function InventoryModule() {
       )}
 
       {transferTarget && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <form
             onSubmit={handleTransfer}
-            className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-sm w-full space-y-4"
+            className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-sm w-full space-y-4"
           >
             <h3 className="text-lg font-bold text-white">
               Transfer SKU: {transferTarget.skuCode}
@@ -468,8 +597,8 @@ export function InventoryModule() {
       )}
 
       {movements && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-2xl w-full space-y-4">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-2xl w-full space-y-4">
             <div className="flex items-center justify-between gap-4">
               <h3 className="text-lg font-bold text-white">
                 Stock Movement Audit: {activeSkuCode}
@@ -511,7 +640,7 @@ export function InventoryModule() {
                       By {m.initiatedBy} · {new Date(m.createdAt).toLocaleString()}
                     </div>
                   </div>
-                  <div className="text-right font-mono shrink-0">
+                  <div className="text-right font-mono shrink-0 tabular-nums">
                     <div className="text-white">Qty: {m.quantity}</div>
                     <div className="text-slate-400">
                       {m.previousQty} → {m.newQty}

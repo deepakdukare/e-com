@@ -49,6 +49,13 @@ export class UserRepository {
     return row ? mapUser(row) : null;
   }
 
+  public updateName(id: string, name: string): User | null {
+    this.db
+      .prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?')
+      .run(name, new Date().toISOString(), id);
+    return this.findById(id);
+  }
+
   public create(input: {
     tenantId: string;
     vendorId: string | null;

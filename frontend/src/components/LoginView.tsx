@@ -1,6 +1,15 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Lock, ShieldCheck, Store, UserPlus } from 'lucide-react';
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  UserPlus,
+} from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 import { apiRequest, setAuthTokens } from '../api/client';
 import { AppDispatch, RootState } from '../store';
@@ -19,36 +28,42 @@ const DEMO_PERSONAS = [
     email: 'admin@platform.io',
     scope: 'All vendors, RBAC, Key Rotation, Audit',
     badge: 'ADMIN',
+    pill: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
   },
   {
     label: 'Apex Vendor Owner',
     email: 'owner@apexelectronics.io',
     scope: 'Full catalog, pricing, inventory & orders',
     badge: 'VENDOR_OWNER',
+    pill: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
   },
   {
     label: 'Apex Vendor Manager',
     email: 'manager@apexelectronics.io',
     scope: 'Orders & analytics (no pricing changes)',
     badge: 'VENDOR_MANAGER',
+    pill: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
   },
   {
     label: 'Warehouse Manager (EWR-01)',
     email: 'warehouse@apexelectronics.io',
     scope: 'Assigned warehouse inventory & shipping',
     badge: 'WAREHOUSE_MANAGER',
+    pill: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
   },
   {
     label: 'Nordic Home Owner',
     email: 'owner@nordichome.io',
     scope: 'Isolated tenant: Nordic Home & Living',
     badge: 'VENDOR_OWNER',
+    pill: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
   },
   {
     label: 'Customer Storefront Buyer',
     email: 'customer@shopper.io',
     scope: 'Browse catalogs, cart, checkout & tracking',
     badge: 'CUSTOMER',
+    pill: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
   },
 ];
 
@@ -56,6 +71,7 @@ export function LoginView() {
   const dispatch = useDispatch<AppDispatch>();
   const { loading, error } = useSelector((state: RootState) => state.auth);
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [showPassword, setShowPassword] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
 
   const {
@@ -109,141 +125,187 @@ export function LoginView() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
-      <div className="max-w-5xl w-full grid md:grid-cols-2 gap-8 items-start">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="h-11 w-11 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-              <Store className="h-6 w-6" />
+    <div className="min-h-screen bg-slate-950 relative overflow-hidden flex items-center justify-center p-4 sm:p-6 lg:p-10">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,_rgba(99,102,241,0.16),_transparent_50%),radial-gradient(ellipse_at_bottom_right,_rgba(16,185,129,0.10),_transparent_50%)]" />
+
+      <div className="relative max-w-5xl w-full grid lg:grid-cols-12 gap-8 items-stretch">
+        <div className="lg:col-span-6 bg-slate-900/90 backdrop-blur border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25">
+                  <Store className="h-5 w-5" />
+                </div>
+                <div>
+                  <h1 className="text-xl font-bold tracking-tight text-white">CommerceCore</h1>
+                  <p className="text-xs text-slate-400">
+                    Multi-Vendor E-Commerce &amp; Inventory Platform
+                  </p>
+                </div>
+              </div>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                <Sparkles className="h-3 w-3" />
+                v1.0 Enterprise
+              </span>
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-white">CommerceCore</h1>
-              <p className="text-xs text-slate-400">
-                Multi-Vendor E-Commerce &amp; Inventory Platform
-              </p>
+
+            <div className="flex gap-1.5 mb-5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setMode('login')}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
+                  mode === 'login'
+                    ? 'bg-indigo-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Sign in to Console
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('register')}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
+                  mode === 'register'
+                    ? 'bg-indigo-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Register Customer
+              </button>
             </div>
-          </div>
 
-          <div className="flex gap-2 mb-5 bg-slate-950 p-1 rounded-lg border border-slate-800">
-            <button
-              type="button"
-              onClick={() => setMode('login')}
-              className={`flex-1 py-1.5 rounded-md text-xs font-medium transition ${
-                mode === 'login' ? 'bg-indigo-600 text-white' : 'text-slate-400'
-              }`}
-            >
-              Sign in to Console
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('register')}
-              className={`flex-1 py-1.5 rounded-md text-xs font-medium transition ${
-                mode === 'register' ? 'bg-indigo-600 text-white' : 'text-slate-400'
-              }`}
-            >
-              Register Customer
-            </button>
-          </div>
-
-          <p className="text-sm text-slate-400 mb-6">
-            Rotating HMAC-SHA256 JWTs, refresh-token reuse detection &amp; CSRF protection.
-          </p>
-
-          {(error || regError) && (
-            <div className="mb-4 rounded-lg bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-sm text-rose-300">
-              {error || regError}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            {mode === 'register' && (
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Full Name
-                </label>
-                <input
-                  {...register('name', { required: mode === 'register' })}
-                  placeholder="Samira Patel"
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
-                />
+            {(error || regError) && (
+              <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs text-rose-300">
+                {error || regError}
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Work Email
-              </label>
-              <input
-                type="email"
-                {...register('email', { required: 'Email is required' })}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
-              />
-              {errors.email && (
-                <p className="text-xs text-rose-400 mt-1">{errors.email.message}</p>
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              {mode === 'register' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    {...register('name', { required: mode === 'register' })}
+                    placeholder="Samira Patel"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700/80 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                  />
+                </div>
               )}
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Password
-              </label>
-              <input
-                type="password"
-                {...register('password', { required: 'Password is required' })}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
-              />
-              {errors.password && (
-                <p className="text-xs text-rose-400 mt-1">{errors.password.message}</p>
-              )}
-            </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Work Email
+                </label>
+                <input
+                  type="email"
+                  {...register('email', { required: 'Email is required' })}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-700/80 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                />
+                {errors.email && (
+                  <p className="text-xs text-rose-400 mt-1">{errors.email.message}</p>
+                )}
+              </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2.5 text-sm font-semibold text-white transition"
-            >
-              {mode === 'login' ? (
-                <Lock className="h-4 w-4" />
-              ) : (
-                <UserPlus className="h-4 w-4" />
-              )}
-              {loading
-                ? 'Authenticating...'
-                : mode === 'login'
-                  ? 'Sign In'
-                  : 'Create Customer Account'}
-            </button>
-          </form>
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    {...register('password', { required: 'Password is required' })}
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700/80 pl-3.5 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((s) => !s)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-white"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+                {errors.password && (
+                  <p className="text-xs text-rose-400 mt-1">{errors.password.message}</p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/20 transition"
+              >
+                {mode === 'login' ? (
+                  <Lock className="h-4 w-4" />
+                ) : (
+                  <UserPlus className="h-4 w-4" />
+                )}
+                {loading
+                  ? 'Authenticating...'
+                  : mode === 'login'
+                    ? 'Sign In'
+                    : 'Create Customer Account'}
+              </button>
+            </form>
+          </div>
+
+          <div className="mt-6 pt-5 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[11px] text-slate-400">
+            <div className="rounded-lg bg-slate-950/60 border border-slate-800/70 px-3 py-2">
+              <span className="text-emerald-400 font-semibold">AES-256-GCM</span> PII at Rest
+            </div>
+            <div className="rounded-lg bg-slate-950/60 border border-slate-800/70 px-3 py-2">
+              <span className="text-indigo-400 font-semibold">Rotating JWT</span> + CSRF
+            </div>
+          </div>
         </div>
 
-        <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-          <div className="flex items-center gap-2 text-indigo-400 text-xs font-semibold uppercase tracking-wider mb-3">
-            <ShieldCheck className="h-4 w-4" />
-            Quick Demo Accounts (Password: Password123!)
-          </div>
-          <p className="text-xs text-slate-400 mb-4">
-            Test role-based access control, multi-tenant isolation, and storefront checkout in one click:
-          </p>
-          <div className="space-y-2">
-            {DEMO_PERSONAS.map((persona) => (
-              <button
-                key={persona.email}
-                type="button"
-                onClick={() => quickLogin(persona.email)}
-                className="w-full text-left rounded-xl bg-slate-950/80 hover:bg-slate-800/80 border border-slate-800 hover:border-indigo-500/40 p-3 transition group"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-white group-hover:text-indigo-300">
-                    {persona.label}
-                  </span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
-                    {persona.badge}
-                  </span>
-                </div>
-                <div className="text-xs text-slate-400 mt-0.5">{persona.email}</div>
-                <div className="text-[11px] text-slate-500">{persona.scope}</div>
-              </button>
-            ))}
+        <div className="lg:col-span-6 bg-slate-900/60 backdrop-blur border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2 text-indigo-400 text-xs font-semibold uppercase tracking-wider">
+                <ShieldCheck className="h-4 w-4" />
+                Quick Demo Personas
+              </div>
+              <span className="text-[11px] font-mono text-slate-400">
+                Password: Password123!
+              </span>
+            </div>
+            <p className="text-xs text-slate-400 mb-4">
+              Select any persona to inspect multi-tenant isolation, RBAC enforcement, and live workflows:
+            </p>
+            <div className="space-y-2">
+              {DEMO_PERSONAS.map((persona) => (
+                <button
+                  key={persona.email}
+                  type="button"
+                  onClick={() => quickLogin(persona.email)}
+                  className="w-full text-left rounded-xl bg-slate-950/80 hover:bg-slate-800/70 border border-slate-800 hover:border-indigo-500/40 p-3 transition group flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-white group-hover:text-indigo-300 truncate">
+                        {persona.label}
+                      </span>
+                      <span
+                        className={`text-[10px] font-mono px-2 py-0.5 rounded-full border shrink-0 ${persona.pill}`}
+                      >
+                        {persona.badge}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-400 mt-0.5 truncate">
+                      {persona.email} · <span className="text-slate-500">{persona.scope}</span>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-indigo-400 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

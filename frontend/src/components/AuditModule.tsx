@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, KeyRound, RefreshCw } from 'lucide-react';
+import { Activity, Download, KeyRound, RefreshCw } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 import { apiRequest } from '../api/client';
 import { AppDispatch, RootState } from '../store';
@@ -27,9 +27,14 @@ export function AuditModule() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [events, setEvents] = useState<DomainEvent[]>([]);
   const [metricsData, setMetricsData] = useState<MetricsSummary | null>(null);
+  const [entityFilter, setEntityFilter] = useState('');
 
   const loadData = useCallback(async () => {
-    const q = selectedVendorId ? `?vendorId=${selectedVendorId}` : '';
+    const params = new URLSearchParams();
+    if (selectedVendorId) params.set('vendorId', selectedVendorId);
+    if (entityFilter) params.set('entityType', entityFilter);
+    const q = params.toString() ? `?${params.toString()}` : '';
+
     const [auditRes, evtRes, metricsRes] = await Promise.all([
       apiRequest<{ data: AuditLog[] }>(`/audit-logs${q}`),
       apiRequest<{ data: DomainEvent[] }>('/events'),
@@ -38,7 +43,7 @@ export function AuditModule() {
     setLogs(auditRes.data);
     setEvents(evtRes.data);
     setMetricsData(metricsRes);
-  }, [selectedVendorId]);
+  }, [selectedVendorId, entityFilter]);
 
   useEffect(() => {
     loadData();
@@ -61,18 +66,57 @@ export function AuditModule() {
     }
   };
 
+  const handleGdprExport = async () => {
+    try {
+      const data = await apiRequest<Record<string, unknown>>('/auth/export-my-data');
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `gdpr-subject-export.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      dispatch(showToast({ type: 'success', message: 'GDPR data export downloaded' }));
+    } catch (err) {
+      dispatch(showToast({ type: 'error', message: (err as Error).message }));
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">
+          <h1 className="text-2xl font-bold tracking-tight text-white">
             Compliance Audit, Telemetry &amp; Events
           </h1>
           <p className="text-sm text-slate-400">
             Immutable audit trail, domain event bus, API latency percentiles &amp; JWT key rotation.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={entityFilter}
+            onChange={(e) => setEntityFilter(e.target.value)}
+            className="rounded-lg bg-slate-900 border border-slate-800 px-3 py-2 text-xs text-white"
+          >
+            <option value="">All Entities</option>
+            <option value="Product">Product</option>
+            <option value="SKU">SKU</option>
+            <option value="InventoryLevel">InventoryLevel</option>
+            <option value="Order">Order</option>
+            <option value="Shipment">Shipment</option>
+            <option value="User">User</option>
+            <option value="Security">Security</option>
+          </select>
+          <button
+            onClick={handleGdprExport}
+            className="flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-2 text-xs text-white"
+          >
+            <Download className="h-3.5 w-3.5" />
+            GDPR Export
+          </button>
           {user?.role === 'ADMIN' && (
             <button
               onClick={handleRotateKey}
@@ -94,17 +138,17 @@ export function AuditModule() {
 
       {metricsData && (
         <div className="rounded-xl bg-slate-900 border border-slate-800 p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Activity className="h-4 w-4 text-emerald-400" />
               API Latency &amp; Prometheus Telemetry
             </div>
-            <div className="text-xs text-slate-400 font-mono">
+            <div className="text-xs text-slate-400 font-mono tabular-nums">
               Uptime: {metricsData.uptimeSeconds}s · RSS: {metricsData.memoryMb} MB
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="w-full text-xs text-left tabular-nums">
               <thead className="text-slate-400 uppercase bg-slate-950/60">
                 <tr>
                   <th className="px-3 py-2">Route</th>

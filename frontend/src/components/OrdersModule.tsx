@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Eye, Plus, Truck } from 'lucide-react';
+import { Eye, Plus, Trash2, Truck } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 import { apiRequest } from '../api/client';
 import { AppDispatch, RootState } from '../store';
@@ -27,6 +27,15 @@ const NEXT_ACTION: Partial<Record<OrderStatus, { label: string; next: OrderStatu
   FAILED: { label: 'Retry', next: 'CONFIRMED' },
 };
 
+const WORKFLOW_STAGES: OrderStatus[] = [
+  'PENDING',
+  'CONFIRMED',
+  'PROCESSING',
+  'READY_TO_SHIP',
+  'SHIPPED',
+  'DELIVERED',
+];
+
 export function OrdersModule() {
   const dispatch = useDispatch<AppDispatch>();
   const { user } = useSelector((state: RootState) => state.auth);
@@ -46,11 +55,15 @@ export function OrdersModule() {
 
   const [customerName, setCustomerName] = useState('Jordan Lee');
   const [customerEmail, setCustomerEmail] = useState('jordan@enterprise.io');
-  const [selectedSkuId, setSelectedSkuId] = useState('');
-  const [quantity, setQuantity] = useState(1);
+  const [shipCity, setShipCity] = useState('New York');
+  const [shipCountry, setShipCountry] = useState('US');
+  const [orderLines, setOrderLines] = useState<Array<{ skuId: string; quantity: number }>>([
+    { skuId: '', quantity: 1 },
+  ]);
 
   const [shipOrder, setShipOrder] = useState<Order | null>(null);
   const [carrier, setCarrier] = useState('FedEx Express');
+  const [trackingNumber, setTrackingNumber] = useState('');
 
   const canManage = user?.permissions.includes('orders:manage');
   const canCreate = user?.permissions.includes('orders:create');
@@ -87,7 +100,7 @@ export function OrdersModule() {
       );
       setProducts(res.data);
       const firstSku = res.data[0]?.skus?.[0]?.id || '';
-      setSelectedSkuId(firstSku);
+      setOrderLines([{ skuId: firstSku, quantity: 1 }]);
       setShowCreate(true);
     } catch (err) {
       dispatch(showToast({ type: 'error', message: (err as Error).message }));
@@ -96,15 +109,16 @@ export function OrdersModule() {
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSkuId) return;
+    const validLines = orderLines.filter((l) => l.skuId && l.quantity > 0);
+    if (validLines.length === 0) return;
     try {
       await apiRequest(`/vendors/${selectedVendorId}/orders`, {
         method: 'POST',
         body: JSON.stringify({
           customerName,
           customerEmail,
-          shippingAddress: { city: 'New York', country: 'US' },
-          items: [{ skuId: selectedSkuId, quantity: Number(quantity) }],
+          shippingAddress: { city: shipCity, country: shipCountry },
+          items: validLines,
         }),
       });
       dispatch(showToast({ type: 'success', message: 'Order created & inventory reserved' }));
@@ -134,10 +148,14 @@ export function OrdersModule() {
     try {
       await apiRequest(`/vendors/${selectedVendorId}/orders/${shipOrder.id}/shipment`, {
         method: 'POST',
-        body: JSON.stringify({ carrier }),
+        body: JSON.stringify({
+          carrier,
+          trackingNumber: trackingNumber.trim() || undefined,
+        }),
       });
       dispatch(showToast({ type: 'success', message: 'Shipment created & dispatched' }));
       setShipOrder(null);
+      setTrackingNumber('');
       loadOrders();
     } catch (err) {
       dispatch(showToast({ type: 'error', message: (err as Error).message }));
@@ -155,11 +173,20 @@ export function OrdersModule() {
     }
   };
 
+  const allSkus = products.flatMap((p) =>
+    (p.skus || []).map((s) => ({
+      id: s.id,
+      label: `${p.name} — ${s.skuCode} ($${s.price.toFixed(2)})`,
+    }))
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Order Processing Pipeline</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Order Processing Pipeline
+          </h1>
           <p className="text-sm text-slate-400">
             Event-driven order state machine, automated inventory allocation &amp; fulfillment.
           </p>
@@ -182,7 +209,7 @@ export function OrdersModule() {
           {canCreate && (
             <button
               onClick={openCreateModal}
-              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white"
+              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white transition"
             >
               <Plus className="h-4 w-4" />
               Create Order
@@ -192,7 +219,7 @@ export function OrdersModule() {
       </div>
 
       {orderKpis && (
-        <div className="grid sm:grid-cols-4 gap-3">
+        <div className="grid sm:grid-cols-4 gap-3 tabular-nums">
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
             <div className="text-xs text-slate-400">Vendor Orders</div>
             <div className="text-xl font-bold text-white mt-1">{orderKpis.totalOrders}</div>
@@ -245,7 +272,7 @@ export function OrdersModule() {
                 );
 
                 return (
-                  <tr key={ord.id} className="hover:bg-slate-800/30">
+                  <tr key={ord.id} className="hover:bg-slate-800/30 transition">
                     <td className="px-5 py-3.5">
                       <div className="font-mono text-xs font-semibold text-indigo-300">
                         {ord.orderNumber}
@@ -280,7 +307,7 @@ export function OrdersModule() {
                         {ord.status}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-right font-semibold text-white">
+                    <td className="px-5 py-3.5 text-right font-semibold text-white tabular-nums">
                       ${ord.totalAmount.toFixed(2)}
                     </td>
                     <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
@@ -334,8 +361,8 @@ export function OrdersModule() {
       </div>
 
       {detailOrder && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-lg w-full space-y-4 text-xs">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-2xl w-full space-y-5 text-xs">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-white">
                 Order {detailOrder.orderNumber}
@@ -347,23 +374,46 @@ export function OrdersModule() {
                 Close
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 bg-slate-950 p-3 rounded-lg border border-slate-800">
+
+            <div className="grid grid-cols-6 gap-1.5">
+              {WORKFLOW_STAGES.map((stage, idx) => {
+                const currentIdx = WORKFLOW_STAGES.indexOf(detailOrder.status);
+                const done = currentIdx >= idx;
+                return (
+                  <div
+                    key={stage}
+                    className={`rounded-lg px-2 py-1.5 text-center font-mono text-[10px] border ${
+                      done
+                        ? 'bg-indigo-600/25 border-indigo-500/40 text-indigo-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {stage}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 bg-slate-950 p-3.5 rounded-xl border border-slate-800">
               <div>
-                <div className="text-slate-400">Customer</div>
+                <div className="text-slate-400 mb-0.5">Customer</div>
                 <div className="text-white font-medium">{detailOrder.customerName}</div>
                 <div className="text-slate-400">{detailOrder.customerEmail}</div>
               </div>
               <div>
-                <div className="text-slate-400">Payment &amp; Shipping (AES-256 Decrypted)</div>
+                <div className="text-slate-400 mb-0.5">
+                  Payment &amp; Shipping (AES-256 Decrypted)
+                </div>
                 <div className="text-emerald-300">{detailOrder.paymentStatus}</div>
-                <div className="text-slate-300">
+                <div className="text-slate-300 font-mono text-[11px]">
                   {JSON.stringify(detailOrder.shippingAddress || {})}
                 </div>
               </div>
             </div>
+
             <div className="divide-y divide-slate-800">
               {detailOrder.items.map((i) => (
-                <div key={i.id} className="py-2 flex justify-between">
+                <div key={i.id} className="py-2 flex justify-between tabular-nums">
                   <span>
                     {i.quantity}x {i.productName} ({i.skuCode})
                   </span>
@@ -378,57 +428,113 @@ export function OrdersModule() {
       )}
 
       {showCreate && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <form
             onSubmit={handleCreateOrder}
-            className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-md w-full space-y-4"
+            className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-lg w-full space-y-4"
           >
             <h3 className="text-lg font-bold text-white">Create New Order</h3>
-            <div>
-              <label className="block text-xs text-slate-300 mb-1">Customer Name</label>
-              <input
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                required
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Customer Name</label>
+                <input
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  required
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Customer Email</label>
+                <input
+                  type="email"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  required
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs text-slate-300 mb-1">Customer Email</label>
-              <input
-                type="email"
-                value={customerEmail}
-                onChange={(e) => setCustomerEmail(e.target.value)}
-                required
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Shipping City</label>
+                <input
+                  value={shipCity}
+                  onChange={(e) => setShipCity(e.target.value)}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Country</label>
+                <input
+                  value={shipCountry}
+                  onChange={(e) => setShipCountry(e.target.value)}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs text-slate-300 mb-1">Select SKU</label>
-              <select
-                value={selectedSkuId}
-                onChange={(e) => setSelectedSkuId(e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
-              >
-                {products.flatMap((p) =>
-                  (p.skus || []).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {p.name} — {s.skuCode} (${s.price.toFixed(2)})
-                    </option>
-                  ))
-                )}
-              </select>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-slate-300 font-medium">Order Line Items</label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOrderLines((prev) => [
+                      ...prev,
+                      { skuId: allSkus[0]?.id || '', quantity: 1 },
+                    ])
+                  }
+                  className="text-xs text-indigo-400 hover:text-indigo-300"
+                >
+                  + Add Line Item
+                </button>
+              </div>
+              {orderLines.map((line, idx) => (
+                <div key={idx} className="flex gap-2 items-center">
+                  <select
+                    value={line.skuId}
+                    onChange={(e) =>
+                      setOrderLines((prev) =>
+                        prev.map((l, i) => (i === idx ? { ...l, skuId: e.target.value } : l))
+                      )
+                    }
+                    className="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"
+                  >
+                    {allSkus.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    value={line.quantity}
+                    onChange={(e) =>
+                      setOrderLines((prev) =>
+                        prev.map((l, i) =>
+                          i === idx ? { ...l, quantity: Number(e.target.value) } : l
+                        )
+                      )
+                    }
+                    className="w-20 rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-2 text-xs text-white"
+                  />
+                  {orderLines.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOrderLines((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="text-rose-400 hover:text-rose-300 p-1"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
-            <div>
-              <label className="block text-xs text-slate-300 mb-1">Quantity</label>
-              <input
-                type="number"
-                min={1}
-                value={quantity}
-                onChange={(e) => setQuantity(Number(e.target.value))}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
-              />
-            </div>
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -449,10 +555,10 @@ export function OrdersModule() {
       )}
 
       {shipOrder && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <form
             onSubmit={handleCreateShipment}
-            className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-sm w-full space-y-4"
+            className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-sm w-full space-y-4"
           >
             <h3 className="text-lg font-bold text-white">
               Dispatch Shipment: {shipOrder.orderNumber}
@@ -468,6 +574,17 @@ export function OrdersModule() {
                 <option value="UPS Ground">UPS Ground</option>
                 <option value="DHL Global">DHL Global</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">
+                Tracking Number (optional auto-generate)
+              </label>
+              <input
+                value={trackingNumber}
+                onChange={(e) => setTrackingNumber(e.target.value)}
+                placeholder="TRK-AUTO-GENERATED"
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
             </div>
             <div className="flex justify-end gap-2">
               <button

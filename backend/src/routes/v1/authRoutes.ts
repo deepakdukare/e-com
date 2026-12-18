@@ -106,6 +106,28 @@ router.get('/me', authenticate, (req, res) => {
   res.json({ user: req.user });
 });
 
+const updateAccountSchema = z.object({
+  name: z.string().min(2).max(100),
+});
+
+router.put('/me', authenticate, validateBody(updateAccountSchema), (req, res) => {
+  const updated = userRepository.updateName(req.user!.sub, req.body.name);
+  res.json({
+    user: updated
+      ? {
+          id: updated.id,
+          tenantId: updated.tenantId,
+          vendorId: updated.vendorId,
+          email: updated.email,
+          name: updated.name,
+          role: updated.role,
+          assignedWarehouseIds: updated.assignedWarehouseIds,
+          permissions: req.user!.permissions,
+        }
+      : req.user,
+  });
+});
+
 router.get('/export-my-data', authenticate, (req, res) => {
   const user = userRepository.findById(req.user!.sub);
   const logs = auditLogRepository

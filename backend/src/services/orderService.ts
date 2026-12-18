@@ -7,6 +7,7 @@ import { productRepository } from '../repositories/productRepository';
 import { vendorRepository } from '../repositories/vendorRepository';
 import { AuthPayload, OrderStatus } from '../types/domain';
 import { inventoryService } from './inventoryService';
+import { paymentGateway } from './paymentService';
 
 const ALLOWED_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   PENDING: ['CONFIRMED', 'CANCELLED', 'FAILED'],
@@ -118,6 +119,15 @@ export class OrderService {
       throw err;
     }
 
+    const totalAmount = hydratedItems.reduce(
+      (sum, item) => sum + item.quantity * item.unitPrice,
+      0
+    );
+    const paymentAuth = paymentGateway.authorize(totalAmount);
+    if (paymentAuth.status === 'FAILED') {
+      throw new ValidationError('Payment authorization failed for zero or negative order total');
+    }
+
     const order = orderRepository.create({
       tenantId: vendor.tenantId,
       vendorId,
@@ -125,7 +135,7 @@ export class OrderService {
       customerName: input.customerName,
       customerEmail: input.customerEmail,
       status: 'PENDING',
-      paymentStatus: 'AUTHORIZED',
+      paymentStatus: paymentAuth.status,
       shippingAddress: input.shippingAddress,
       notes: input.notes,
       items: hydratedItems,
@@ -232,9 +242,11 @@ export class OrderService {
 
     const paymentStatus =
       nextStatus === 'DELIVERED'
-        ? 'SETTLED'
+        ? paymentGateway.capture(existing.totalAmount).status === 'CAPTURED'
+          ? 'SETTLED'
+          : existing.paymentStatus
         : nextStatus === 'CANCELLED'
-          ? 'REFUNDED'
+          ? paymentGateway.refund(existing.totalAmount).status
           : existing.paymentStatus;
 
     const updated = orderRepository.updateStatus(vendorId, orderId, nextStatus, paymentStatus)!;

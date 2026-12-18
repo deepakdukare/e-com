@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { PERMISSIONS } from '../../config/permissions';
+import { getSqliteDb } from '../../db/sqliteDb';
+import { NotFoundError } from '../../errors/AppError';
 import { cache } from '../../infrastructure/cache';
 import { metrics } from '../../infrastructure/metrics';
 import { realTimeGateway } from '../../infrastructure/websocket';
@@ -14,6 +16,32 @@ import productRoutes from './productRoutes';
 import vendorRoutes from './vendorRoutes';
 
 const router = Router();
+
+router.get('/shipments/:shipmentId/label.pdf', authenticate, (req, res, next) => {
+  const db = getSqliteDb();
+  const row = db
+    .prepare(
+      `SELECT s.*, o.order_number, o.customer_name
+       FROM shipments s
+       JOIN orders o ON o.id = s.order_id
+       WHERE s.id = ?`
+    )
+    .get(String(req.params.shipmentId));
+
+  if (!row) {
+    return next(new NotFoundError('Shipment label not found'));
+  }
+
+  res.setHeader('Content-Type', 'text/plain');
+  res.send(
+    `COMMERCECORE SHIPPING LABEL\n` +
+      `Shipment ID: ${String(row.id)}\n` +
+      `Order: ${String(row.order_number)}\n` +
+      `Recipient: ${String(row.customer_name)}\n` +
+      `Carrier: ${String(row.carrier)}\n` +
+      `Tracking: ${String(row.tracking_number)}\n`
+  );
+});
 
 router.get('/health', (_req, res) => {
   res.json({

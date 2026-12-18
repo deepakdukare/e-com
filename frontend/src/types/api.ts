@@ -66,6 +66,7 @@ export interface Product {
   version: number;
   categoryIds?: string[];
   skus?: SKU[];
+  _links?: Record<string, { href: string }>;
   createdAt: string;
 }
 

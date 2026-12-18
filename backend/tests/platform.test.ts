@@ -357,6 +357,39 @@ describe('Multi-Vendor E-Commerce & Inventory Platform API', () => {
       expect(prom.text).toContain('http_requests_total');
 
       expect(container.has(TOKENS.AuthService)).toBe(true);
+      expect(container.resolve(TOKENS.AuthService)).toBeDefined();
+      expect(() => container.resolve('NON_EXISTENT')).toThrow();
+
+      const auditRes = await request(app)
+        .get('/api/v1/audit-logs?vendorId=vend_apex')
+        .set('Authorization', `Bearer ${owner.accessToken}`);
+      expect(auditRes.status).toBe(200);
+      expect(auditRes.body.data.length).toBeGreaterThanOrEqual(1);
+
+      const evtRes = await request(app)
+        .get('/api/v1/events')
+        .set('Authorization', `Bearer ${owner.accessToken}`);
+      expect(evtRes.status).toBe(200);
+
+      for (const cachedEp of [
+        '/api/v1/analytics/products/top-sellers',
+        '/api/v1/analytics/inventory/turnover',
+        '/api/v1/vendors/vend_apex/products?limit=2',
+      ]) {
+        const r1 = await request(app)
+          .get(cachedEp)
+          .set('Authorization', `Bearer ${owner.accessToken}`);
+        const r2 = await request(app)
+          .get(cachedEp)
+          .set('Authorization', `Bearer ${owner.accessToken}`);
+        expect(r1.status).toBe(200);
+        expect(r2.status).toBe(200);
+      }
+
+      const notFound = await request(app)
+        .get('/api/v1/unknown-endpoint')
+        .set('Authorization', `Bearer ${owner.accessToken}`);
+      expect(notFound.status).toBe(404);
     });
   });
 });

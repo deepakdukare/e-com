@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { PERMISSIONS } from '../../config/permissions';
+import { ValidationError } from '../../errors/AppError';
 import {
   authenticate,
   requirePermission,
@@ -114,6 +115,33 @@ router.put(
         String(req.params.id),
         String(req.params.orderId),
         req.body.status,
+        req.user!,
+        req.requestId
+      );
+      res.json(updated);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:orderId/cancel',
+  requirePermission(PERMISSIONS.ORDERS_READ),
+  (req, res, next) => {
+    try {
+      const order = orderService.getOrder(
+        String(req.params.id),
+        String(req.params.orderId),
+        req.user!
+      );
+      if (order.status !== 'PENDING') {
+        throw new ValidationError('Only PENDING orders can be self-cancelled');
+      }
+      const updated = orderService.updateOrderStatus(
+        String(req.params.id),
+        String(req.params.orderId),
+        'CANCELLED',
         req.user!,
         req.requestId
       );

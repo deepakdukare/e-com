@@ -70,11 +70,16 @@ export async function apiRequest<T>(
     credentials: 'include',
   });
 
-  if (res.status === 401 && retry && refreshToken && !path.startsWith('/auth/')) {
-    const refreshed = await tryRefreshToken();
-    if (refreshed) {
-      return apiRequest<T>(path, options, false);
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    if (retry && refreshToken) {
+      const refreshed = await tryRefreshToken();
+      if (refreshed) {
+        return apiRequest<T>(path, options, false);
+      }
     }
+    setAuthTokens(null, null);
+    localStorage.removeItem('cc_user');
+    window.dispatchEvent(new Event('cc:session-expired'));
   }
 
   const contentType = res.headers.get('content-type') || '';

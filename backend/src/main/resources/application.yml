@@ -1,0 +1,37 @@
+server:
+  port: ${PORT:4000}
+
+spring:
+  application:
+    name: ecommerce-inventory-platform
+  datasource:
+    url: ${DB_URL:jdbc:h2:file:./data/platform_h2;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=TRUE}
+    driver-class-name: ${DB_DRIVER:org.h2.Driver}
+    username: ${DB_USER:sa}
+    password: ${DB_PASS:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  h2:
+    console:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+
+app:
+  jwt:
+    access-secret: ${JWT_ACCESS_SECRET:dev-access-secret-change-in-production-32bytes}
+    access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
+    refresh-expiration-days: ${JWT_REFRESH_EXPIRATION_DAYS:7}
+  security:
+    encryption-key: ${AES_ENCRYPTION_KEY:dev-aes-256-encryption-key-change-in-prod}
+    cors-origins: ${CORS_ORIGIN:http://localhost:5173,http://localhost:3000}

@@ -12,26 +12,46 @@ import { ProductStatus } from '../../types/domain';
 
 const router = Router({ mergeParams: true });
 
-const createProductSchema = z.object({
-  name: z.string().min(2),
-  description: z.string().optional(),
-  basePrice: z.coerce.number().nonnegative(),
-  sku: z.string().min(2),
-  status: z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']).optional(),
-  attributes: z.record(z.unknown()).optional(),
-  categoryIds: z.array(z.string()).optional(),
-  costPrice: z.coerce.number().nonnegative().optional(),
-  variantAttributes: z.record(z.string()).optional(),
-});
+const statusEnum = z
+  .string()
+  .transform((v) => v.toUpperCase())
+  .pipe(z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']));
 
-const updateProductSchema = z.object({
-  name: z.string().min(2).optional(),
-  description: z.string().optional(),
-  basePrice: z.coerce.number().nonnegative().optional(),
-  status: z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']).optional(),
-  attributes: z.record(z.unknown()).optional(),
-  categoryIds: z.array(z.string()).optional(),
-});
+const createProductSchema = z
+  .object({
+    name: z.string().min(2),
+    description: z.string().optional(),
+    basePrice: z.coerce.number().nonnegative().optional(),
+    price: z.coerce.number().nonnegative().optional(),
+    sku: z.string().min(2),
+    status: statusEnum.optional(),
+    attributes: z.record(z.unknown()).optional(),
+    categoryIds: z.array(z.string()).optional(),
+    costPrice: z.coerce.number().nonnegative().optional(),
+    variantAttributes: z.record(z.string()).optional(),
+  })
+  .refine((d) => d.basePrice !== undefined || d.price !== undefined, {
+    message: 'Either basePrice or price is required',
+  })
+  .transform((d) => ({
+    ...d,
+    basePrice: d.basePrice ?? d.price!,
+  }));
+
+const updateProductSchema = z
+  .object({
+    name: z.string().min(2).optional(),
+    description: z.string().optional(),
+    basePrice: z.coerce.number().nonnegative().optional(),
+    price: z.coerce.number().nonnegative().optional(),
+    status: statusEnum.optional(),
+    attributes: z.record(z.unknown()).optional(),
+    categoryIds: z.array(z.string()).optional(),
+  })
+  .transform((d) => ({
+    ...d,
+    basePrice: d.basePrice ?? d.price,
+  }));
 
 const addSkuSchema = z.object({
   skuCode: z.string().min(2),

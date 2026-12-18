@@ -52,12 +52,22 @@ router.post(
   authenticate,
   requireRoles('ADMIN', 'VENDOR_OWNER'),
   validateBody(createCategorySchema),
-  (req, res) => {
-    const category = vendorRepository.createCategory({
-      tenantId: req.user!.tenant_id,
-      ...req.body,
-    });
-    res.status(201).json(category);
+  (req, res, next) => {
+    try {
+      const existing = vendorRepository
+        .listCategories(req.user!.tenant_id)
+        .find((c) => c.slug === req.body.slug);
+      if (existing) {
+        throw new ConflictError(`Category slug "${req.body.slug}" already exists`);
+      }
+      const category = vendorRepository.createCategory({
+        tenantId: req.user!.tenant_id,
+        ...req.body,
+      });
+      res.status(201).json(category);
+    } catch (err) {
+      next(err);
+    }
   }
 );
 
@@ -116,15 +126,25 @@ router.post(
   requireRoles('ADMIN', 'VENDOR_OWNER', 'WAREHOUSE_MANAGER'),
   validateBody(createWarehouseSchema),
   (req, res, next) => {
-    const vendorId = String(req.params.id);
-    const vendor = vendorRepository.findById(vendorId);
-    if (!vendor) return next(new NotFoundError(`Vendor ${vendorId} not found`));
-    const wh = vendorRepository.createWarehouse({
-      tenantId: vendor.tenantId,
-      vendorId: vendor.id,
-      ...req.body,
-    });
-    res.status(201).json(wh);
+    try {
+      const vendorId = String(req.params.id);
+      const vendor = vendorRepository.findById(vendorId);
+      if (!vendor) return next(new NotFoundError(`Vendor ${vendorId} not found`));
+      const duplicate = vendorRepository
+        .listWarehouses(vendorId)
+        .find((w) => w.code === req.body.code);
+      if (duplicate) {
+        throw new ConflictError(`Warehouse code "${req.body.code}" already exists`);
+      }
+      const wh = vendorRepository.createWarehouse({
+        tenantId: vendor.tenantId,
+        vendorId: vendor.id,
+        ...req.body,
+      });
+      res.status(201).json(wh);
+    } catch (err) {
+      next(err);
+    }
   }
 );
 

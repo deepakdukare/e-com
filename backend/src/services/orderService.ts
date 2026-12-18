@@ -71,9 +71,14 @@ export class OrderService {
         throw new NotFoundError(`SKU ${line.skuId} not found for vendor ${vendorId}`);
       }
       const product = productRepository.findById(vendorId, sku.productId);
+      if (!product || product.status === 'ARCHIVED') {
+        throw new ValidationError(
+          `Product for SKU ${sku.skuCode} is unavailable or archived`
+        );
+      }
       return {
         skuId: sku.id,
-        productName: product?.name || sku.skuCode,
+        productName: product.name,
         skuCode: sku.skuCode,
         quantity: line.quantity,
         unitPrice: sku.price,

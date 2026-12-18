@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { env } from '../../config/env';
 import { authenticate, requireRoles } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validate';
+import { auditLogRepository } from '../../repositories/auditLogRepository';
+import { userRepository } from '../../repositories/userRepository';
 import { issueCsrfToken } from '../../security/securityMiddleware';
 import { authService } from '../../services/authService';
 
@@ -102,6 +104,28 @@ router.post('/rotate-key', authenticate, requireRoles('ADMIN'), (req, res) => {
 
 router.get('/me', authenticate, (req, res) => {
   res.json({ user: req.user });
+});
+
+router.get('/export-my-data', authenticate, (req, res) => {
+  const user = userRepository.findById(req.user!.sub);
+  const logs = auditLogRepository
+    .list({ vendorId: req.user!.vendor_id || undefined, limit: 100 })
+    .filter((l) => l.userId === req.user!.sub || l.userEmail === req.user!.email);
+
+  res.json({
+    exportedAt: new Date().toISOString(),
+    gdprSubject: user
+      ? {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          tenantId: user.tenantId,
+          createdAt: user.createdAt,
+        }
+      : req.user,
+    auditRecords: logs,
+  });
 });
 
 export default router;

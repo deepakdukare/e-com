@@ -21,6 +21,7 @@ function withHateoasLinks(product: Product) {
     ...product,
     _links: {
       self: { href: `/api/v1/vendors/${product.vendorId}/products/${product.id}` },
+      items: { href: `/api/v1/vendors/${product.vendorId}/products/${product.id}/skus` },
       skus: { href: `/api/v1/vendors/${product.vendorId}/products/${product.id}/skus` },
       vendor: { href: `/api/v1/vendors/${product.vendorId}` },
     },

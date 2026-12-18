@@ -53,6 +53,7 @@ C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\security\AuthPrincipal.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\security\JwtAuthFilter.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\security\JwtKeyRing.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\security\MfaTotpHelper.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\security\RbacGuard.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\security\SecurityFilters.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\seed\DataSeeder.java

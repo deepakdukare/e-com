@@ -97,7 +97,8 @@ export class OrderService {
         inventoryService.reserveStock(
           item.skuId,
           { warehouseId, quantity: item.quantity },
-          actor
+          actor,
+          true
         );
         reservedAllocations.push({
           skuId: item.skuId,

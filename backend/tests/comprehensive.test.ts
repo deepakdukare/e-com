@@ -11,6 +11,7 @@ import { cache } from '../src/infrastructure/cache';
 import { clearRateLimitBuckets } from '../src/infrastructure/rateLimiter';
 import { realTimeGateway } from '../src/infrastructure/websocket';
 import { seedIfEmpty } from '../src/seed/seedData';
+import { decodeCursor } from '../src/utils/cursor';
 
 const app = createApp();
 
@@ -76,7 +77,14 @@ describe('Comprehensive Functional & Endpoint Coverage', () => {
     expect(me.status).toBe(200);
     expect(me.headers['x-ratelimit-limit']).toBe('1000');
 
-    // GDPR export
+    // GDPR export & account update
+    const upd = await request(app)
+      .put('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${reg.body.accessToken}`)
+      .send({ name: 'Updated Buyer' });
+    expect(upd.status).toBe(200);
+    expect(upd.body.user.name).toBe('Updated Buyer');
+
     const gdpr = await request(app)
       .get('/api/v1/auth/export-my-data')
       .set('Authorization', `Bearer ${reg.body.accessToken}`);
@@ -272,11 +280,23 @@ describe('Comprehensive Functional & Endpoint Coverage', () => {
       .send({ warehouseId: 'wh_apex_east', quantity: 9999 });
     expect(badRes.status).toBe(400);
 
-    // Discontinued terminal state blocks reservations
+    // Section 4.1.4 example numeric-id cursor decodes cleanly
+    const decodedSpecCursor = decodeCursor(
+      'eyJpZCI6IDEwMDUsICJjcmVhdGVkX2F0IjogIjIwMjQtMDEtMTUifQ=='
+    );
+    expect(decodedSpecCursor).toEqual({ id: '1005', createdAt: '2024-01-15' });
+
+    // Discontinued terminal state blocks reservations & further stock adjustments
     await request(app)
       .post('/api/v1/inventory/sku_apex_04a/adjust')
       .set('Authorization', `Bearer ${owner.accessToken}`)
       .send({ warehouseId: 'wh_apex_west', delta: 0, markDiscontinued: true });
+
+    const adjDiscontinued = await request(app)
+      .post('/api/v1/inventory/sku_apex_04a/adjust')
+      .set('Authorization', `Bearer ${owner.accessToken}`)
+      .send({ warehouseId: 'wh_apex_west', delta: 10 });
+    expect(adjDiscontinued.status).toBe(400);
 
     const resDiscontinued = await request(app)
       .post('/api/v1/inventory/sku_apex_04a/reserve')
@@ -366,10 +386,34 @@ describe('Comprehensive Functional & Endpoint Coverage', () => {
       .send({ status: 'CONFIRMED' });
     expect(retried.status).toBe(200);
 
-    await request(app)
+    const shipRes = await request(app)
       .post(`/api/v1/vendors/vend_apex/orders/${ord.body.id}/shipment`)
       .set('Authorization', `Bearer ${owner.accessToken}`)
       .send({ carrier: 'DHL' });
+    expect(shipRes.status).toBe(201);
+
+    const labelRes = await request(app)
+      .get(shipRes.body.shipment.labelUrl)
+      .set('Authorization', `Bearer ${owner.accessToken}`);
+    expect(labelRes.status).toBe(200);
+    expect(labelRes.text).toContain('COMMERCECORE SHIPPING LABEL');
+
+    // Customer self-service order cancel on PENDING order
+    const custOrd = await request(app)
+      .post('/api/v1/vendors/vend_apex/orders')
+      .set('Authorization', `Bearer ${customer.accessToken}`)
+      .send({
+        customerName: 'Alex Rivera',
+        customerEmail: 'customer@shopper.io',
+        items: [{ skuId: 'sku_apex_03a', quantity: 1 }],
+      });
+    expect(custOrd.status).toBe(201);
+    const selfCancel = await request(app)
+      .post(`/api/v1/vendors/vend_apex/orders/${custOrd.body.id}/cancel`)
+      .set('Authorization', `Bearer ${customer.accessToken}`);
+    expect(selfCancel.status).toBe(200);
+    expect(selfCancel.body.status).toBe('CANCELLED');
+    expect(selfCancel.body.paymentStatus).toBe('REFUNDED');
     await request(app)
       .put(`/api/v1/vendors/vend_apex/orders/${ord.body.id}/status`)
       .set('Authorization', `Bearer ${owner.accessToken}`)

@@ -107,6 +107,28 @@ export function Layout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('cc:session-expired', onExpired);
   }, [dispatch]);
 
+  // Section 9.3: 30-minute idle session timeout
+  useEffect(() => {
+    const TIMEOUT_MS = 30 * 60 * 1000;
+    let timer = setTimeout(() => {
+      dispatch(logoutUser());
+    }, TIMEOUT_MS);
+
+    const resetTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        dispatch(logoutUser());
+      }, TIMEOUT_MS);
+    };
+
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      events.forEach((evt) => window.removeEventListener(evt, resetTimer));
+    };
+  }, [dispatch]);
+
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => {

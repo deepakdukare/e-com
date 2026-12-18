@@ -70,6 +70,11 @@ export class InventoryService {
     }
 
     const existing = inventoryRepository.getLevel(skuId, input.warehouseId);
+    if (existing?.state === 'DISCONTINUED') {
+      throw new ValidationError(
+        'Inventory item is DISCONTINUED (terminal state) and cannot be adjusted'
+      );
+    }
     const previousQty = existing ? existing.quantity : 0;
     const reservedQty = existing ? existing.reservedQuantity : 0;
     const newQty = previousQty + input.delta;
@@ -162,13 +167,19 @@ export class InventoryService {
   public reserveStock(
     skuId: string,
     input: { warehouseId: string; quantity: number; referenceId?: string },
-    actor: AuthPayload
+    actor: AuthPayload,
+    internalOrderFlow = false
   ) {
     if (input.quantity <= 0) {
       throw new ValidationError('Reservation quantity must be greater than zero');
     }
 
-    const sku = this.assertSkuAccess(skuId, actor, input.warehouseId);
+    const sku = internalOrderFlow
+      ? productRepository.findSkuById(skuId)
+      : this.assertSkuAccess(skuId, actor, input.warehouseId);
+    if (!sku) {
+      throw new NotFoundError(`SKU ${skuId} not found`);
+    }
     const existing = inventoryRepository.getLevel(skuId, input.warehouseId);
     if (!existing) {
       throw new NotFoundError('No inventory record found at specified warehouse');
@@ -349,6 +360,9 @@ export class InventoryService {
     const source = inventoryRepository.getLevel(skuId, input.fromWarehouseId);
     if (!source) {
       throw new NotFoundError('Source warehouse has no inventory for this SKU');
+    }
+    if (source.state === 'DISCONTINUED') {
+      throw new ValidationError('Cannot transfer a DISCONTINUED inventory item');
     }
 
     const available = source.quantity - source.reservedQuantity;

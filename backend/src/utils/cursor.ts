@@ -17,9 +17,9 @@ export function encodeCursor(payload: CursorPayload): string {
 export function decodeCursor(cursor: string): CursorPayload | null {
   try {
     const raw = Buffer.from(cursor, 'base64').toString('utf8');
-    const parsed = JSON.parse(raw) as { id?: string; created_at?: string };
-    if (!parsed.id || !parsed.created_at) return null;
-    return { id: parsed.id, createdAt: parsed.created_at };
+    const parsed = JSON.parse(raw) as { id?: string | number; created_at?: string };
+    if (parsed.id === undefined || parsed.id === null || !parsed.created_at) return null;
+    return { id: String(parsed.id), createdAt: String(parsed.created_at) };
   } catch {
     return null;
   }

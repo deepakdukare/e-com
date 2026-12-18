@@ -114,11 +114,15 @@ public class AuditController {
     public Map<String, Object> recentEvents(@AuthenticationPrincipal AuthPrincipal user,
                                             @RequestParam(required = false) String vendorId,
                                             @RequestParam(defaultValue = "50") int limit) {
-        rbacGuard.requireAuthenticated(user);
-        String effectiveVendor = user.isAdmin()
-                ? (vendorId == null || vendorId.isBlank() ? null : vendorId)
-                : user.vendorId();
-        return Map.of("data", eventBus.getRecentEvents(effectiveVendor, limit));
+        rbacGuard.requirePermission(user, RbacGuard.AUDIT_READ);
+        if (user.isAdmin()) {
+            String effectiveVendor = (vendorId == null || vendorId.isBlank()) ? null : vendorId;
+            return Map.of("data", eventBus.getRecentEventsForAdmin(effectiveVendor, limit));
+        }
+        if (user.vendorId() == null || user.vendorId().isBlank()) {
+            throw com.commercecore.exception.ApiException.forbidden("Vendor tenant scope required for event stream");
+        }
+        return Map.of("data", eventBus.getRecentEventsForVendor(user.vendorId(), limit));
     }
 
     @PostMapping({"/api/v1/archive/run", "/api/v2/archive/run"})

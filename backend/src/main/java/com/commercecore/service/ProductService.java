@@ -122,8 +122,15 @@ public class ProductService {
     }
 
     public Map<String, Object> getProduct(String vendorId, String productId) {
+        return getProduct(vendorId, productId, false);
+    }
+
+    public Map<String, Object> getProduct(String vendorId, String productId, boolean activeOnly) {
         Product p = productRepository.findByIdAndVendorIdAndDeletedAtIsNull(productId, vendorId)
                 .orElseThrow(() -> ApiException.notFound("Product not found"));
+        if (activeOnly && p.getStatus() != ProductStatus.ACTIVE) {
+            throw ApiException.notFound("Product not found");
+        }
         List<Sku> skus = skuRepository.findByProductIdOrderByCreatedAtAsc(p.getId());
         return toProductDto(p, skus);
     }
@@ -166,7 +173,7 @@ public class ProductService {
 
         if (body.get("categoryIds") instanceof List<?> rawCats && !rawCats.isEmpty()) {
             List<String> ids = rawCats.stream().map(String::valueOf).toList();
-            product.setCategories(categoryRepository.findAllById(ids));
+            product.setCategories(resolveTenantCategories(ids, vendor.getTenantId()));
         }
 
         productRepository.save(product);
@@ -228,7 +235,7 @@ public class ProductService {
         }
         if (body.get("categoryIds") instanceof List<?> rawCats) {
             List<String> ids = rawCats.stream().map(String::valueOf).toList();
-            product.setCategories(categoryRepository.findAllById(ids));
+            product.setCategories(resolveTenantCategories(ids, product.getTenantId()));
         }
 
         product.setVersion(product.getVersion() + 1);
@@ -241,6 +248,20 @@ public class ProductService {
                 user.sub(), user.email(), requestId, ipAddress);
 
         return toProductDto(product, skuRepository.findByProductIdOrderByCreatedAtAsc(product.getId()));
+    }
+
+    private List<Category> resolveTenantCategories(List<String> ids, String tenantId) {
+        if (ids.isEmpty()) return List.of();
+        List<Category> cats = categoryRepository.findAllById(ids);
+        if (cats.size() != new HashSet<>(ids).size()) {
+            throw ApiException.badRequest("INVALID_CATEGORY", "One or more category IDs do not exist");
+        }
+        for (Category c : cats) {
+            if (!tenantId.equals(c.getTenantId())) {
+                throw ApiException.forbidden("Cross-tenant category assignment denied: " + c.getId());
+            }
+        }
+        return cats;
     }
 
     @Transactional

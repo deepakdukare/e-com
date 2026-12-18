@@ -98,8 +98,22 @@ public class DomainEventBus {
     }
 
     public List<DomainEvent> getRecentEvents(String vendorId, int limit) {
+        return getRecentEventsForAdmin(vendorId, limit);
+    }
+
+    public List<DomainEvent> getRecentEventsForAdmin(String optionalVendorId, int limit) {
         return history.stream()
-                .filter(e -> vendorId == null || vendorId.equals(e.vendorId()))
+                .filter(e -> optionalVendorId == null || optionalVendorId.equals(e.vendorId()))
+                .limit(Math.max(1, Math.min(limit, 200)))
+                .toList();
+    }
+
+    public List<DomainEvent> getRecentEventsForVendor(String vendorId, int limit) {
+        if (vendorId == null || vendorId.isBlank()) {
+            return List.of();
+        }
+        return history.stream()
+                .filter(e -> vendorId.equals(e.vendorId()))
                 .limit(Math.max(1, Math.min(limit, 200)))
                 .toList();
     }

@@ -35,7 +35,14 @@ public class ProductController {
                                             @RequestParam(required = false) String status) {
         rbacGuard.requirePermission(user, RbacGuard.PRODUCTS_READ);
         rbacGuard.enforceVendorScope(user, vendorId, true);
-        return productService.listProducts(vendorId, cursor, limit, status);
+        String effectiveStatus = status;
+        if (user.isCustomer()) {
+            if (status != null && !status.isBlank() && !"ACTIVE".equalsIgnoreCase(status.trim())) {
+                throw com.commercecore.exception.ApiException.forbidden("Customers may only browse ACTIVE products");
+            }
+            effectiveStatus = "ACTIVE";
+        }
+        return productService.listProducts(vendorId, cursor, limit, effectiveStatus);
     }
 
     @GetMapping("/products/search")
@@ -46,7 +53,14 @@ public class ProductController {
                                               @RequestParam(required = false) String status) {
         rbacGuard.requirePermission(user, RbacGuard.PRODUCTS_READ);
         rbacGuard.enforceVendorScope(user, vendorId, true);
-        return productService.searchProducts(vendorId, q, status, limit);
+        String effectiveStatus = status;
+        if (user.isCustomer()) {
+            if (status != null && !status.isBlank() && !"ACTIVE".equalsIgnoreCase(status.trim())) {
+                throw com.commercecore.exception.ApiException.forbidden("Customers may only search ACTIVE products");
+            }
+            effectiveStatus = "ACTIVE";
+        }
+        return productService.searchProducts(vendorId, q, effectiveStatus, limit);
     }
 
     @GetMapping("/products/export")
@@ -89,7 +103,7 @@ public class ProductController {
                                           @PathVariable String productId) {
         rbacGuard.requirePermission(user, RbacGuard.PRODUCTS_READ);
         rbacGuard.enforceVendorScope(user, vendorId, true);
-        return productService.getProduct(vendorId, productId);
+        return productService.getProduct(vendorId, productId, user.isCustomer());
     }
 
     @PutMapping("/products/{productId}")

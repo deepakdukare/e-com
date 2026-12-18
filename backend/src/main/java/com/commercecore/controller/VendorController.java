@@ -14,6 +14,7 @@ import com.commercecore.repository.WarehouseRepository;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.RbacGuard;
 import com.commercecore.security.SecurityFilters;
+import com.commercecore.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,7 @@ public class VendorController {
     private final VendorRepository vendorRepo;
     private final WarehouseRepository warehouseRepo;
     private final CategoryRepository categoryRepo;
+    private final AuthService authService;
     private final RbacGuard rbacGuard;
     private final DomainEventBus eventBus;
     private final CacheService cacheService;
@@ -38,6 +40,7 @@ public class VendorController {
     public VendorController(VendorRepository vendorRepo,
                             WarehouseRepository warehouseRepo,
                             CategoryRepository categoryRepo,
+                            AuthService authService,
                             RbacGuard rbacGuard,
                             DomainEventBus eventBus,
                             CacheService cacheService,
@@ -45,6 +48,7 @@ public class VendorController {
         this.vendorRepo = vendorRepo;
         this.warehouseRepo = warehouseRepo;
         this.categoryRepo = categoryRepo;
+        this.authService = authService;
         this.rbacGuard = rbacGuard;
         this.eventBus = eventBus;
         this.cacheService = cacheService;
@@ -99,6 +103,17 @@ public class VendorController {
             throw ApiException.badRequest("VALIDATION_ERROR", "name and slug are required");
         }
         String tenantId = user.tenantId() != null ? user.tenantId() : "platform";
+        String parentId = body.get("parentId");
+        if (parentId != null && !parentId.isBlank()) {
+            Category parent = categoryRepo.findById(parentId.trim())
+                    .orElseThrow(() -> ApiException.badRequest("INVALID_CATEGORY", "Parent category not found"));
+            if (!user.isAdmin() && !tenantId.equals(parent.getTenantId())) {
+                throw ApiException.forbidden("Cross-tenant parent category denied");
+            }
+            parentId = parent.getId();
+        } else {
+            parentId = null;
+        }
         if (categoryRepo.findByTenantIdAndSlug(tenantId, slug.trim()).isPresent()) {
             throw ApiException.conflict("CATEGORY_EXISTS", "Category slug already exists");
         }
@@ -107,7 +122,7 @@ public class VendorController {
         c.setTenantId(tenantId);
         c.setName(SecurityFilters.sanitizeHtml(name.trim()));
         c.setSlug(slug.trim().toLowerCase());
-        c.setParentId(body.get("parentId"));
+        c.setParentId(parentId);
         c.setDescription(SecurityFilters.sanitizeHtml(body.get("description")));
         categoryRepo.save(c);
         cacheService.invalidatePrefix("categories:");
@@ -216,5 +231,15 @@ public class VendorController {
                 user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(w);
+    }
+
+    @PostMapping("/vendors/{id}/users")
+    public ResponseEntity<Map<String, Object>> provisionUser(@AuthenticationPrincipal AuthPrincipal user,
+                                                             @PathVariable String id,
+                                                             @RequestBody Map<String, Object> body,
+                                                             HttpServletRequest request) {
+        Map<String, Object> created = authService.provisionVendorUser(
+                user, id, body, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 }

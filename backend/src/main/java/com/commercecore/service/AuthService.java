@@ -98,27 +98,24 @@ public class AuthService {
         if (userRepository.findByEmailIgnoreCase(email.trim()).isPresent()) {
             throw ApiException.conflict("EMAIL_EXISTS", "Email already registered");
         }
-        UserRole role = UserRole.CUSTOMER;
         if (roleStr != null && !roleStr.isBlank()) {
             try {
                 UserRole requested = UserRole.valueOf(roleStr.trim().toUpperCase());
-                if (requested == UserRole.ADMIN) {
-                    throw ApiException.forbidden("Cannot self-register as ADMIN");
+                if (requested != UserRole.CUSTOMER) {
+                    throw ApiException.forbidden(
+                            "Self-registration is restricted to CUSTOMER accounts; vendor/staff accounts must be provisioned by an administrator or vendor owner");
                 }
-                role = requested;
             } catch (IllegalArgumentException e) {
                 throw ApiException.badRequest("VALIDATION_ERROR", "Invalid role: " + roleStr);
             }
         }
+        if (vendorId != null && !vendorId.isBlank()) {
+            throw ApiException.forbidden("Customer self-registration cannot bind to a vendor tenant");
+        }
 
+        UserRole role = UserRole.CUSTOMER;
         String resolvedTenant = "platform";
         String resolvedVendor = null;
-        if (role != UserRole.CUSTOMER && vendorId != null && !vendorId.isBlank()) {
-            Vendor v = vendorRepository.findById(vendorId)
-                    .orElseThrow(() -> ApiException.badRequest("INVALID_VENDOR", "Vendor not found"));
-            resolvedTenant = v.getTenantId();
-            resolvedVendor = v.getId();
-        }
 
         User user = new User();
         user.setId("usr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
@@ -133,6 +130,67 @@ public class AuthService {
         userRepository.save(user);
 
         return issueTokenBundle(user, null, requestId, ipAddress, "auth.register");
+    }
+
+    @Transactional
+    public Map<String, Object> provisionVendorUser(AuthPrincipal actor, String vendorId, Map<String, Object> body,
+                                                   String requestId, String ipAddress) {
+        rbacGuard.requireAnyRole(actor, UserRole.ADMIN, UserRole.VENDOR_OWNER);
+        rbacGuard.enforceVendorScope(actor, vendorId, false);
+
+        String name = body.get("name") != null ? String.valueOf(body.get("name")) : null;
+        String email = body.get("email") != null ? String.valueOf(body.get("email")) : null;
+        String password = body.get("password") != null ? String.valueOf(body.get("password")) : null;
+        String roleStr = body.get("role") != null ? String.valueOf(body.get("role")) : UserRole.VENDOR_MANAGER.name();
+        if (name == null || name.isBlank() || email == null || email.isBlank() || password == null || password.length() < 8) {
+            throw ApiException.badRequest("VALIDATION_ERROR", "Valid name, email, and password (min 8 chars) are required");
+        }
+        if (userRepository.findByEmailIgnoreCase(email.trim()).isPresent()) {
+            throw ApiException.conflict("EMAIL_EXISTS", "Email already registered");
+        }
+
+        UserRole targetRole;
+        try {
+            targetRole = UserRole.valueOf(roleStr.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest("VALIDATION_ERROR", "Invalid role: " + roleStr);
+        }
+        if (targetRole == UserRole.ADMIN || targetRole == UserRole.CUSTOMER) {
+            throw ApiException.forbidden("Vendor provisioning supports VENDOR_OWNER, VENDOR_MANAGER, and WAREHOUSE_MANAGER only");
+        }
+        if (targetRole == UserRole.VENDOR_OWNER && !actor.isAdmin()) {
+            throw ApiException.forbidden("Only platform ADMIN may provision a VENDOR_OWNER");
+        }
+
+        Vendor vendor = vendorRepository.findById(vendorId)
+                .orElseThrow(() -> ApiException.notFound("Vendor not found"));
+
+        String warehousesJson = "[]";
+        if (body.get("assignedWarehouseIds") instanceof List<?> rawWh) {
+            try {
+                List<String> whIds = rawWh.stream().map(String::valueOf).toList();
+                warehousesJson = objectMapper.writeValueAsString(whIds);
+            } catch (Exception ignored) {
+            }
+        }
+
+        User user = new User();
+        user.setId("usr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+        user.setName(SecurityFilters.sanitizeHtml(name.trim()));
+        user.setEmail(email.trim().toLowerCase());
+        user.setPasswordHash(passwordEncoder.encode(password));
+        user.setRole(targetRole);
+        user.setTenantId(vendor.getTenantId());
+        user.setVendorId(vendor.getId());
+        user.setAssignedWarehouseIds(warehousesJson);
+        user.setActive(true);
+        userRepository.save(user);
+
+        eventBus.publish("user.provisioned", vendor.getTenantId(), vendor.getId(),
+                Map.of("id", user.getId(), "email", user.getEmail(), "role", user.getRole().name()),
+                actor.sub(), actor.email(), requestId, ipAddress);
+
+        return principalToMap(toPrincipal(user));
     }
 
     @Transactional(noRollbackFor = ApiException.class)

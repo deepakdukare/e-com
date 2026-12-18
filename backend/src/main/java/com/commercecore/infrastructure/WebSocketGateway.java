@@ -85,9 +85,15 @@ public class WebSocketGateway extends TextWebSocketHandler {
                 continue;
             }
             AuthPrincipal p = entry.principal();
-            boolean allowed = p.isAdmin()
-                    || event.vendorId() == null
-                    || event.vendorId().equals(p.vendorId());
+            boolean allowed;
+            if (p.isAdmin()) {
+                allowed = true;
+            } else if (p.isCustomer()) {
+                Object customerId = event.payload() != null ? event.payload().get("customerId") : null;
+                allowed = p.sub().equals(customerId);
+            } else {
+                allowed = event.vendorId() != null && event.vendorId().equals(p.vendorId());
+            }
             if (!allowed) continue;
             try {
                 synchronized (entry.session()) {

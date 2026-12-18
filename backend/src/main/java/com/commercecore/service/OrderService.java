@@ -122,9 +122,9 @@ public class OrderService {
                         .orElseThrow(() -> ApiException.notFound("SKU not found for vendor: " + skuId));
                 Product product = productRepo.findById(sku.getProductId())
                         .orElseThrow(() -> ApiException.notFound("Product not found for SKU: " + skuId));
-                if (product.getDeletedAt() != null || product.getStatus() == ProductStatus.ARCHIVED) {
+                if (product.getDeletedAt() != null || product.getStatus() != ProductStatus.ACTIVE) {
                     throw ApiException.badRequest("PRODUCT_UNAVAILABLE",
-                            "Cannot order archived or deleted product: " + product.getName());
+                            "Cannot order draft, archived, or deleted product: " + product.getName());
                 }
 
                 String whId = itemMap.get("warehouseId") != null ? String.valueOf(itemMap.get("warehouseId")) : null;
@@ -178,7 +178,8 @@ public class OrderService {
 
         cacheService.invalidatePrefix("analytics:");
         eventBus.publish("order.created", vendor.getTenantId(), vendor.getId(),
-                Map.of("id", order.getId(), "orderNumber", orderNumber, "totalAmount", total, "status", order.getStatus().name()),
+                Map.of("id", order.getId(), "orderNumber", orderNumber, "totalAmount", total,
+                        "status", order.getStatus().name(), "customerId", order.getCustomerId()),
                 user.sub(), user.email(), requestId, ipAddress);
 
         return toOrderDto(order);
@@ -263,6 +264,9 @@ public class OrderService {
         evtPayload.put("orderNumber", order.getOrderNumber());
         evtPayload.put("from", prevStatus.name());
         evtPayload.put("to", nextStatus.name());
+        if (order.getCustomerId() != null) {
+            evtPayload.put("customerId", order.getCustomerId());
+        }
         if (nextStatus == OrderStatus.DELIVERED) {
             evtPayload.put("reviewRequestTriggered", true);
             evtPayload.put("loyaltyPointsAwarded", order.getTotalAmount().intValue());
@@ -302,7 +306,8 @@ public class OrderService {
 
         cacheService.invalidatePrefix("analytics:");
         eventBus.publish("order.cancelled", order.getTenantId(), vendorId,
-                Map.of("id", order.getId(), "orderNumber", order.getOrderNumber()),
+                Map.of("id", order.getId(), "orderNumber", order.getOrderNumber(),
+                        "customerId", order.getCustomerId() != null ? order.getCustomerId() : ""),
                 user.sub(), user.email(), requestId, ipAddress);
 
         return toOrderDto(order);
@@ -318,6 +323,11 @@ public class OrderService {
                 .orElseThrow(() -> ApiException.notFound("Order not found"));
         if (carrier == null || carrier.isBlank()) {
             throw ApiException.badRequest("VALIDATION_ERROR", "carrier is required");
+        }
+        Set<OrderStatus> allowed = ORDER_TRANSITIONS.getOrDefault(order.getStatus(), Set.of());
+        if (!allowed.contains(OrderStatus.SHIPPED)) {
+            throw ApiException.badRequest("INVALID_STATUS_TRANSITION",
+                    "Cannot create shipment when order status is " + order.getStatus() + "; transition to READY_TO_SHIP first");
         }
 
         Shipment shipment = new Shipment();
@@ -341,15 +351,25 @@ public class OrderService {
         cacheService.invalidatePrefix("analytics:");
         eventBus.publish("order.shipped", order.getTenantId(), vendorId,
                 Map.of("id", order.getId(), "orderNumber", order.getOrderNumber(),
-                        "carrier", shipment.getCarrier(), "trackingNumber", shipment.getTrackingNumber()),
+                        "carrier", shipment.getCarrier(), "trackingNumber", shipment.getTrackingNumber(),
+                        "customerId", order.getCustomerId() != null ? order.getCustomerId() : ""),
                 user.sub(), user.email(), requestId, ipAddress);
 
         return Map.of("shipment", toShipmentDto(shipment), "order", toOrderDto(order));
     }
 
-    public String renderShippingLabel(String shipmentId) {
+    public String renderShippingLabel(AuthPrincipal user, String shipmentId) {
+        rbacGuard.requirePermission(user, RbacGuard.ORDERS_READ);
         Shipment s = shipmentRepo.findById(shipmentId)
                 .orElseThrow(() -> ApiException.notFound("Shipment not found"));
+        Order order = s.getOrder();
+        if (order == null) {
+            throw ApiException.notFound("Order not found for shipment");
+        }
+        rbacGuard.enforceVendorScope(user, order.getVendorId(), true);
+        if (user.isCustomer() && !user.sub().equals(order.getCustomerId())) {
+            throw ApiException.forbidden("Cannot access another customer's shipping label");
+        }
         return """
                 ================================================
                 COMMERCECORE ENTERPRISE SHIPPING LABEL

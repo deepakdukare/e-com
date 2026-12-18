@@ -1,0 +1,25 @@
+groups:
+  - name: commercecore-alerts
+    rules:
+      - alert: HighApiErrorRate
+        expr: rate(commerce_http_errors_total[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          service: commerce-core-api
+        annotations:
+          summary: "High API 5xx/4xx error rate detected"
+      - alert: HighApiP95Latency
+        expr: commerce_http_latency_p95_ms > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API p95 latency exceeded 500ms SLA"
+      - alert: CriticalLowStockAlerts
+        expr: commerce_business_low_stock_alerts > 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated low-stock / out-of-stock alerts across vendors"

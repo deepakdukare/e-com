@@ -524,7 +524,16 @@ class EcommercePlatformIntegrationTest {
                         .header("Authorization", "Bearer " + admin.accessToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.uptimeSeconds").isNumber())
+                .andExpect(jsonPath("$.systemMetrics.cpus").isNumber())
+                .andExpect(jsonPath("$.businessCounters.totalOrders").isNumber())
+                .andExpect(jsonPath("$.businessCounters.lowStockAlerts").isNumber())
                 .andExpect(jsonPath("$.routes").isArray());
+
+        mockMvc.perform(get("/metrics"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("commerce_business_orders_total")))
+                .andExpect(content().string(containsString("commerce_business_revenue_total")))
+                .andExpect(content().string(containsString("commerce_system_memory_mb")));
 
         mockMvc.perform(get("/api/v1/audit-logs?limit=5")
                         .header("Authorization", "Bearer " + admin.accessToken()))

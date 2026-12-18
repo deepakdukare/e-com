@@ -1,0 +1,37 @@
+{
+  "title": "CommerceCore Platform Operations & BI",
+  "uid": "commercecore-ops",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP Request Rate by Route",
+      "type": "timeseries",
+      "targets": [{ "expr": "rate(commerce_http_requests_total[1m])" }]
+    },
+    {
+      "id": 2,
+      "title": "API Latency p95 (ms)",
+      "type": "stat",
+      "targets": [{ "expr": "commerce_http_latency_p95_ms" }]
+    },
+    {
+      "id": 3,
+      "title": "Total Revenue & Orders",
+      "type": "stat",
+      "targets": [
+        { "expr": "commerce_business_revenue_total" },
+        { "expr": "commerce_business_orders_total" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Low Stock Alerts & Memory (MB)",
+      "type": "stat",
+      "targets": [
+        { "expr": "commerce_business_low_stock_alerts" },
+        { "expr": "commerce_system_memory_mb" }
+      ]
+    }
+  ]
+}

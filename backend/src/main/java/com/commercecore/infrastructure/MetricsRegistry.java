@@ -1,8 +1,15 @@
 package com.commercecore.infrastructure;
 
+import com.commercecore.domain.Enums.InventoryState;
+import com.commercecore.domain.Enums.OrderStatus;
+import com.commercecore.domain.Order;
+import com.commercecore.repository.InventoryLevelRepository;
+import com.commercecore.repository.OrderRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
 
+import java.lang.management.ManagementFactory;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -12,6 +19,8 @@ import java.util.concurrent.atomic.DoubleAdder;
 public class MetricsRegistry {
 
     private final MeterRegistry meterRegistry;
+    private final OrderRepository orderRepository;
+    private final InventoryLevelRepository inventoryLevelRepository;
     private final long startedAtMs = System.currentTimeMillis();
     private final AtomicLong totalRequests = new AtomicLong(0);
     private final AtomicLong errorRequests = new AtomicLong(0);
@@ -21,8 +30,12 @@ public class MetricsRegistry {
     private final ConcurrentHashMap<String, DoubleAdder> routeLatencySum = new ConcurrentHashMap<>();
     private final List<Double> recentLatencies = Collections.synchronizedList(new ArrayList<>());
 
-    public MetricsRegistry(MeterRegistry meterRegistry) {
+    public MetricsRegistry(MeterRegistry meterRegistry,
+                           OrderRepository orderRepository,
+                           InventoryLevelRepository inventoryLevelRepository) {
         this.meterRegistry = meterRegistry;
+        this.orderRepository = orderRepository;
+        this.inventoryLevelRepository = inventoryLevelRepository;
     }
 
     public void recordHttpRequest(String method, String path, int status, double durationMs) {
@@ -73,6 +86,20 @@ public class MetricsRegistry {
 
         long uptimeSec = Math.max(1L, (System.currentTimeMillis() - startedAtMs) / 1000L);
         long memMb = Math.round((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024.0 * 1024.0));
+        double loadAvg = ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
+
+        List<Order> allOrders = orderRepository.findAll();
+        long validOrders = allOrders.stream()
+                .filter(o -> o.getStatus() != OrderStatus.CANCELLED && o.getStatus() != OrderStatus.FAILED)
+                .count();
+        BigDecimal totalRevenue = allOrders.stream()
+                .filter(o -> o.getStatus() != OrderStatus.CANCELLED && o.getStatus() != OrderStatus.FAILED)
+                .map(Order::getTotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        long lowStockAlerts = inventoryLevelRepository.findAll().stream()
+                .filter(l -> l.getState() == InventoryState.LOW_STOCK || l.getState() == InventoryState.OUT_OF_STOCK)
+                .count();
+        double ordersPerMin = round2(allOrders.size() / Math.max(1.0, uptimeSec / 60.0));
 
         List<Map<String, Object>> routes = routeLatencies.entrySet().stream()
                 .map(e -> {
@@ -105,9 +132,18 @@ public class MetricsRegistry {
         res.put("errorRatePercent", errRate);
         res.put("uptimeSeconds", uptimeSec);
         res.put("memoryMb", memMb);
+        res.put("systemMetrics", Map.of(
+                "memoryMb", memMb,
+                "cpus", Runtime.getRuntime().availableProcessors(),
+                "systemLoadAverage", loadAvg
+        ));
         res.put("businessCounters", Map.of(
                 "totalRequests", total,
-                "errorRequests", errors
+                "errorRequests", errors,
+                "totalOrders", validOrders,
+                "totalRevenue", totalRevenue.doubleValue(),
+                "lowStockAlerts", lowStockAlerts,
+                "ordersPerMinute", ordersPerMin
         ));
         res.put("latencyMs", Map.of(
                 "p50", round2(p50),
@@ -135,10 +171,16 @@ public class MetricsRegistry {
         Map<String, Object> summary = getSummary();
         @SuppressWarnings("unchecked")
         Map<String, Object> lat = (Map<String, Object>) summary.get("latencyMs");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> biz = (Map<String, Object>) summary.get("businessCounters");
         sb.append("# HELP commerce_http_latency_p95_ms 95th percentile latency in ms\n");
         sb.append("# TYPE commerce_http_latency_p95_ms gauge\n");
         sb.append("commerce_http_latency_p95_ms ").append(lat.get("p95")).append("\n");
         sb.append("commerce_http_errors_total ").append(errorRequests.get()).append("\n");
+        sb.append("commerce_system_memory_mb ").append(summary.get("memoryMb")).append("\n");
+        sb.append("commerce_business_orders_total ").append(biz.get("totalOrders")).append("\n");
+        sb.append("commerce_business_revenue_total ").append(biz.get("totalRevenue")).append("\n");
+        sb.append("commerce_business_low_stock_alerts ").append(biz.get("lowStockAlerts")).append("\n");
         return sb.toString();
     }
 

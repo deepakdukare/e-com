@@ -39,6 +39,17 @@ resource "aws_s3_bucket_versioning" "vendor_assets_versioning" {
   }
 }
 
+resource "aws_s3_bucket_lifecycle_configuration" "vendor_assets_retention" {
+  bucket = aws_s3_bucket.vendor_assets.id
+  rule {
+    id     = "expire-noncurrent-90d"
+    status = "Enabled"
+    noncurrent_version_expiration {
+      noncurrent_days = 90
+    }
+  }
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "vendor_assets_sse" {
   bucket = aws_s3_bucket.vendor_assets.id
   rule {
@@ -68,10 +79,26 @@ resource "aws_elasticache_replication_group" "redis" {
   engine               = "redis"
   engine_version       = "7.0"
   node_type            = "cache.r6g.large"
-  num_node_groups      = 3
-  replicas_per_node_group = 1
+  num_node_groups            = 3
+  replicas_per_node_group    = 1
+  snapshot_retention_limit   = 7
+  snapshot_window            = "01:00-02:00"
   at_rest_encryption_enabled = true
   transit_encryption_enabled = true
+}
+
+provider "aws" {
+  alias  = "dr"
+  region = "eu-west-1"
+}
+
+resource "aws_db_instance" "postgres_dr_replica" {
+  provider               = aws.dr
+  identifier             = "commercecore-${var.environment}-pg15-dr"
+  replicate_source_db    = aws_db_instance.postgres.arn
+  instance_class         = "db.m6i.large"
+  storage_encrypted      = true
+  skip_final_snapshot    = true
 }
 
 resource "aws_sqs_queue" "domain_events" {

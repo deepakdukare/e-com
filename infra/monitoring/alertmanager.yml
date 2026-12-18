@@ -1,0 +1,12 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: pagerduty-critical
+  group_by: ['alertname', 'severity']
+
+receivers:
+  - name: pagerduty-critical
+    pagerduty_configs:
+      - routing_key: "${PAGERDUTY_ROUTING_KEY:-replace-with-pagerduty-key}"
+        severity: '{{ .CommonLabels.severity }}'

@@ -53,7 +53,7 @@ router.get(
   requirePermission(PERMISSIONS.ORDERS_READ),
   (req, res, next) => {
     try {
-      res.json(orderService.getOrderAnalytics(req.params.id));
+      res.json(orderService.getOrderAnalytics(String(req.params.id)));
     } catch (err) {
       next(err);
     }
@@ -67,7 +67,7 @@ router.post(
   (req, res, next) => {
     try {
       const order = orderService.createOrder(
-        req.params.id,
+        String(req.params.id),
         req.body,
         req.user!,
         req.requestId
@@ -83,7 +83,7 @@ router.get('/', requirePermission(PERMISSIONS.ORDERS_READ), (req, res, next) => 
   try {
     const status = req.query.status ? (String(req.query.status) as OrderStatus) : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : 50;
-    const data = orderService.listOrders(req.params.id, { status, limit }, req.user!);
+    const data = orderService.listOrders(String(req.params.id), { status, limit }, req.user!);
     res.json({ data });
   } catch (err) {
     next(err);
@@ -92,7 +92,13 @@ router.get('/', requirePermission(PERMISSIONS.ORDERS_READ), (req, res, next) => 
 
 router.get('/:orderId', requirePermission(PERMISSIONS.ORDERS_READ), (req, res, next) => {
   try {
-    res.json(orderService.getOrder(req.params.id, req.params.orderId, req.user!));
+    res.json(
+      orderService.getOrder(
+        String(req.params.id),
+        String(req.params.orderId),
+        req.user!
+      )
+    );
   } catch (err) {
     next(err);
   }
@@ -105,8 +111,8 @@ router.put(
   (req, res, next) => {
     try {
       const updated = orderService.updateOrderStatus(
-        req.params.id,
-        req.params.orderId,
+        String(req.params.id),
+        String(req.params.orderId),
         req.body.status,
         req.user!,
         req.requestId
@@ -125,8 +131,8 @@ router.post(
   (req, res, next) => {
     try {
       const result = orderService.createShipment(
-        req.params.id,
-        req.params.orderId,
+        String(req.params.id),
+        String(req.params.orderId),
         req.body,
         req.user!,
         req.requestId

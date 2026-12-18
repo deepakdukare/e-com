@@ -169,19 +169,20 @@ export async function seedIfEmpty(): Promise<void> {
     insertWh.run(w.id, w.tenantId, w.vendorId, w.name, w.code, w.location, isoDaysAgo(25));
   }
 
-  // 4. Categories
+  // 4. Categories (Hierarchical taxonomy)
   const categories = [
-    { id: 'cat_audio', tenantId: 'tenant_apex', name: 'Audio & Acoustics', slug: 'audio' },
-    { id: 'cat_displays', tenantId: 'tenant_apex', name: 'Monitors & Displays', slug: 'displays' },
-    { id: 'cat_smart', tenantId: 'tenant_apex', name: 'Smart Home IoT', slug: 'smart-home' },
-    { id: 'cat_furniture', tenantId: 'tenant_nordic', name: 'Workspace Furniture', slug: 'furniture' },
+    { id: 'cat_audio', tenantId: 'tenant_apex', name: 'Audio & Acoustics', slug: 'audio', parentId: null },
+    { id: 'cat_audio_anc', tenantId: 'tenant_apex', name: 'ANC Headphones', slug: 'anc-headphones', parentId: 'cat_audio' },
+    { id: 'cat_displays', tenantId: 'tenant_apex', name: 'Monitors & Displays', slug: 'displays', parentId: null },
+    { id: 'cat_smart', tenantId: 'tenant_apex', name: 'Smart Home IoT', slug: 'smart-home', parentId: null },
+    { id: 'cat_furniture', tenantId: 'tenant_nordic', name: 'Workspace Furniture', slug: 'furniture', parentId: null },
   ];
   const insertCat = db.prepare(
     `INSERT INTO categories (id, tenant_id, name, slug, parent_id, description, created_at)
-     VALUES (?, ?, ?, ?, NULL, '', ?)`
+     VALUES (?, ?, ?, ?, ?, '', ?)`
   );
   for (const c of categories) {
-    insertCat.run(c.id, c.tenantId, c.name, c.slug, isoDaysAgo(25));
+    insertCat.run(c.id, c.tenantId, c.name, c.slug, c.parentId, isoDaysAgo(25));
   }
 
   // 5. Products & SKUs

@@ -9,7 +9,9 @@ import {
   requireVendorAccess,
 } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validate';
+import { productRepository } from '../../repositories/productRepository';
 import { vendorRepository } from '../../repositories/vendorRepository';
+import { productService } from '../../services/productService';
 
 const router = Router();
 
@@ -26,10 +28,38 @@ const createWarehouseSchema = z.object({
   location: z.string().min(2),
 });
 
+const updatePriceSchema = z.object({
+  price: z.coerce.number().nonnegative(),
+  reason: z.string().optional(),
+});
+
+const createCategorySchema = z.object({
+  name: z.string().min(2),
+  slug: z.string().min(2).regex(/^[a-z0-9-]+$/),
+  parentId: z.string().optional().nullable(),
+  description: z.string().optional().nullable(),
+});
+
 router.get('/categories', authenticate, (req, res) => {
   const tenantId = req.user!.roles.includes('ADMIN') ? undefined : req.user!.tenant_id;
-  res.json({ data: vendorRepository.listCategories(tenantId) });
+  const flat = vendorRepository.listCategories(tenantId);
+  const tree = vendorRepository.getCategoryTree(tenantId);
+  res.json({ data: flat, tree });
 });
+
+router.post(
+  '/categories',
+  authenticate,
+  requireRoles('ADMIN', 'VENDOR_OWNER'),
+  validateBody(createCategorySchema),
+  (req, res) => {
+    const category = vendorRepository.createCategory({
+      tenantId: req.user!.tenant_id,
+      ...req.body,
+    });
+    res.status(201).json(category);
+  }
+);
 
 router.get('/vendors', authenticate, (req, res) => {
   if (req.user!.roles.includes('ADMIN') || req.user!.roles.includes('CUSTOMER')) {
@@ -62,8 +92,8 @@ router.post(
 );
 
 router.get('/vendors/:id', authenticate, requireVendorAccess('id'), (req, res, next) => {
-  const vendor = vendorRepository.findById(req.params.id);
-  if (!vendor) return next(new NotFoundError(`Vendor ${req.params.id} not found`));
+  const vendor = vendorRepository.findById(String(req.params.id));
+  if (!vendor) return next(new NotFoundError(`Vendor ${String(req.params.id)} not found`));
   res.json(vendor);
 });
 
@@ -72,9 +102,10 @@ router.get(
   authenticate,
   requireVendorAccess('id'),
   (req, res, next) => {
-    const vendor = vendorRepository.findById(req.params.id);
-    if (!vendor) return next(new NotFoundError(`Vendor ${req.params.id} not found`));
-    res.json({ data: vendorRepository.listWarehouses(req.params.id) });
+    const vendorId = String(req.params.id);
+    const vendor = vendorRepository.findById(vendorId);
+    if (!vendor) return next(new NotFoundError(`Vendor ${vendorId} not found`));
+    res.json({ data: vendorRepository.listWarehouses(vendorId) });
   }
 );
 
@@ -85,14 +116,47 @@ router.post(
   requireRoles('ADMIN', 'VENDOR_OWNER', 'WAREHOUSE_MANAGER'),
   validateBody(createWarehouseSchema),
   (req, res, next) => {
-    const vendor = vendorRepository.findById(req.params.id);
-    if (!vendor) return next(new NotFoundError(`Vendor ${req.params.id} not found`));
+    const vendorId = String(req.params.id);
+    const vendor = vendorRepository.findById(vendorId);
+    if (!vendor) return next(new NotFoundError(`Vendor ${vendorId} not found`));
     const wh = vendorRepository.createWarehouse({
       tenantId: vendor.tenantId,
       vendorId: vendor.id,
       ...req.body,
     });
     res.status(201).json(wh);
+  }
+);
+
+router.put(
+  '/vendors/:id/skus/:skuId/price',
+  authenticate,
+  requireVendorAccess('id'),
+  requirePermission(PERMISSIONS.PRODUCTS_PRICE_WRITE),
+  validateBody(updatePriceSchema),
+  async (req, res, next) => {
+    try {
+      const sku = await productService.updateSkuPrice(
+        String(req.params.id),
+        String(req.params.skuId),
+        req.body.price,
+        req.user!,
+        req.body.reason
+      );
+      res.json(sku);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  '/vendors/:id/skus/:skuId/price-history',
+  authenticate,
+  requireVendorAccess('id'),
+  requirePermission(PERMISSIONS.PRODUCTS_READ),
+  (req, res) => {
+    res.json({ data: productRepository.getPriceHistory(String(req.params.skuId)) });
   }
 );
 

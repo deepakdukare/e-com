@@ -36,6 +36,7 @@ function mapLevel(row: Record<string, unknown>): InventoryLevel {
     reservedQuantity: Number(row.reserved_quantity),
     reorderPoint: Number(row.reorder_point),
     state: String(row.state) as InventoryState,
+    expiryDate: row.expiry_date ? String(row.expiry_date) : null,
     updatedAt: String(row.updated_at),
   };
 }
@@ -137,11 +138,14 @@ export class InventoryRepository {
     reservedQuantity?: number;
     reorderPoint?: number;
     state?: InventoryState;
+    expiryDate?: string | null;
   }): InventoryLevel {
     const existing = this.getLevel(input.skuId, input.warehouseId);
     const now = new Date().toISOString();
     const reserved = input.reservedQuantity ?? existing?.reservedQuantity ?? 0;
     const reorderPoint = input.reorderPoint ?? existing?.reorderPoint ?? 10;
+    const expiryDate =
+      input.expiryDate !== undefined ? input.expiryDate : (existing?.expiryDate ?? null);
     const state =
       input.state ??
       computeInventoryState(input.quantity, reserved, reorderPoint, existing?.state);
@@ -150,15 +154,15 @@ export class InventoryRepository {
       this.db
         .prepare(
           `UPDATE inventory_levels
-           SET quantity = ?, reserved_quantity = ?, reorder_point = ?, state = ?, updated_at = ?
+           SET quantity = ?, reserved_quantity = ?, reorder_point = ?, state = ?, expiry_date = ?, updated_at = ?
            WHERE id = ?`
         )
-        .run(input.quantity, reserved, reorderPoint, state, now, existing.id);
+        .run(input.quantity, reserved, reorderPoint, state, expiryDate, now, existing.id);
     } else {
       this.db
         .prepare(
-          `INSERT INTO inventory_levels (id, tenant_id, vendor_id, sku_id, warehouse_id, quantity, reserved_quantity, reorder_point, state, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO inventory_levels (id, tenant_id, vendor_id, sku_id, warehouse_id, quantity, reserved_quantity, reorder_point, state, expiry_date, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           generateId('inv'),
@@ -170,6 +174,7 @@ export class InventoryRepository {
           reserved,
           reorderPoint,
           state,
+          expiryDate,
           now
         );
     }
@@ -249,9 +254,14 @@ export class InventoryRepository {
     return rows.map(mapMovement);
   }
 
-  public getAlerts(vendorId?: string): InventoryLevel[] {
-    const clauses = ["il.state IN ('LOW_STOCK', 'OUT_OF_STOCK')"];
-    const params: unknown[] = [];
+  public getAlerts(vendorId?: string): Array<InventoryLevel & { alertType: string }> {
+    const thirtyDaysFromNow = new Date(
+      Date.now() + 30 * 24 * 60 * 60 * 1000
+    ).toISOString();
+    const clauses = [
+      "(il.state IN ('LOW_STOCK', 'OUT_OF_STOCK') OR (il.expiry_date IS NOT NULL AND il.expiry_date <= ? AND il.quantity > 0))",
+    ];
+    const params: unknown[] = [thirtyDaysFromNow];
 
     if (vendorId) {
       clauses.push('il.vendor_id = ?');
@@ -269,7 +279,16 @@ export class InventoryRepository {
          ORDER BY il.quantity ASC`
       )
       .all(...params);
-    return rows.map(mapLevel);
+    return rows.map((r) => {
+      const mapped = mapLevel(r);
+      const alertType =
+        mapped.state === 'OUT_OF_STOCK'
+          ? 'OUT_OF_STOCK'
+          : mapped.state === 'LOW_STOCK'
+            ? 'LOW_STOCK'
+            : 'EXPIRING_SOON';
+      return { ...mapped, alertType };
+    });
   }
 }
 

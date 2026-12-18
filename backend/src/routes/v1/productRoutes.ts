@@ -7,7 +7,6 @@ import {
   requireVendorAccess,
 } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validate';
-import { productRepository } from '../../repositories/productRepository';
 import { productService } from '../../services/productService';
 import { ProductStatus } from '../../types/domain';
 
@@ -41,11 +40,6 @@ const addSkuSchema = z.object({
   costPrice: z.coerce.number().nonnegative().optional(),
 });
 
-const updatePriceSchema = z.object({
-  price: z.coerce.number().nonnegative(),
-  reason: z.string().optional(),
-});
-
 const importCsvSchema = z.object({
   csv: z.string().min(10),
 });
@@ -60,7 +54,7 @@ router.get(
       const q = String(req.query.q || '');
       const limit = req.query.limit ? Number(req.query.limit) : 25;
       const status = req.query.status as ProductStatus | undefined;
-      res.json(productService.searchProducts(req.params.id, q, { limit, status }));
+      res.json(productService.searchProducts(String(req.params.id), q, { limit, status }));
     } catch (err) {
       next(err);
     }
@@ -72,11 +66,12 @@ router.get(
   requirePermission(PERMISSIONS.PRODUCTS_READ),
   (req, res, next) => {
     try {
-      const csv = productService.exportCsv(req.params.id);
+      const vendorId = String(req.params.id);
+      const csv = productService.exportCsv(vendorId);
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="catalog-${req.params.id}.csv"`
+        `attachment; filename="catalog-${vendorId}.csv"`
       );
       res.send(csv);
     } catch (err) {
@@ -92,7 +87,7 @@ router.post(
   async (req, res, next) => {
     try {
       const result = await productService.importCsv(
-        req.params.id,
+        String(req.params.id),
         req.body.csv,
         req.user!
       );
@@ -110,7 +105,7 @@ router.post(
   async (req, res, next) => {
     try {
       const product = await productService.createProduct(
-        req.params.id,
+        String(req.params.id),
         req.body,
         req.user!,
         req.requestId
@@ -129,7 +124,7 @@ router.get('/', requirePermission(PERMISSIONS.PRODUCTS_READ), async (req, res, n
     const status = req.query.status
       ? (String(req.query.status).toUpperCase() as ProductStatus)
       : undefined;
-    const result = await productService.listProducts(req.params.id, {
+    const result = await productService.listProducts(String(req.params.id), {
       limit,
       cursor,
       status,
@@ -145,7 +140,9 @@ router.get(
   requirePermission(PERMISSIONS.PRODUCTS_READ),
   (req, res, next) => {
     try {
-      res.json(productService.getProduct(req.params.id, req.params.productId));
+      res.json(
+        productService.getProduct(String(req.params.id), String(req.params.productId))
+      );
     } catch (err) {
       next(err);
     }
@@ -159,8 +156,8 @@ router.put(
   async (req, res, next) => {
     try {
       const updated = await productService.updateProduct(
-        req.params.id,
-        req.params.productId,
+        String(req.params.id),
+        String(req.params.productId),
         req.body,
         req.user!,
         req.requestId
@@ -178,8 +175,8 @@ router.delete(
   async (req, res, next) => {
     try {
       const result = await productService.deleteProduct(
-        req.params.id,
-        req.params.productId,
+        String(req.params.id),
+        String(req.params.productId),
         req.user!,
         req.requestId
       );
@@ -197,8 +194,8 @@ router.post(
   async (req, res, next) => {
     try {
       const sku = await productService.addSkuVariant(
-        req.params.id,
-        req.params.productId,
+        String(req.params.id),
+        String(req.params.productId),
         req.body,
         req.user!
       );
@@ -206,34 +203,6 @@ router.post(
     } catch (err) {
       next(err);
     }
-  }
-);
-
-router.put(
-  '/skus/:skuId/price',
-  requirePermission(PERMISSIONS.PRODUCTS_PRICE_WRITE),
-  validateBody(updatePriceSchema),
-  async (req, res, next) => {
-    try {
-      const sku = await productService.updateSkuPrice(
-        req.params.id,
-        req.params.skuId,
-        req.body.price,
-        req.user!,
-        req.body.reason
-      );
-      res.json(sku);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.get(
-  '/skus/:skuId/price-history',
-  requirePermission(PERMISSIONS.PRODUCTS_READ),
-  (req, res) => {
-    res.json({ data: productRepository.getPriceHistory(req.params.skuId) });
   }
 );
 

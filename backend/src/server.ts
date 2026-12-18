@@ -1,6 +1,8 @@
+import http from 'node:http';
 import { createApp } from './app';
 import { env } from './config/env';
 import { getSqliteDb } from './db/sqliteDb';
+import { realTimeGateway } from './infrastructure/websocket';
 import { seedIfEmpty } from './seed/seedData';
 
 async function bootstrap() {
@@ -8,9 +10,12 @@ async function bootstrap() {
   await seedIfEmpty();
 
   const app = createApp();
-  app.listen(env.port, () => {
+  const server = http.createServer(app);
+  realTimeGateway.attach(server);
+
+  server.listen(env.port, () => {
     console.log(
-      `[API] Multi-Vendor E-Commerce & Inventory Platform listening on http://localhost:${env.port}`
+      `[API] Multi-Vendor E-Commerce & Inventory Platform listening on http://localhost:${env.port} (WebSocket /ws active)`
     );
   });
 }

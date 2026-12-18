@@ -1,7 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
-import { env } from '../config/env';
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError';
+import { jwtKeyRing } from '../security/jwtKeyRing';
 import { AuthPayload, UserRole } from '../types/domain';
 
 export function authenticate(req: Request, _res: Response, next: NextFunction): void {
@@ -12,10 +11,7 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
 
   const token = header.slice('Bearer '.length).trim();
   try {
-    const decoded = jwt.verify(token, env.jwtAccessSecret, {
-      algorithms: ['HS256'],
-    }) as AuthPayload;
-    req.user = decoded;
+    req.user = jwtKeyRing.verify(token);
     next();
   } catch {
     next(new UnauthorizedError('Invalid or expired access token'));
@@ -27,9 +23,7 @@ export function optionalAuthenticate(req: Request, _res: Response, next: NextFun
   if (header && header.startsWith('Bearer ')) {
     const token = header.slice('Bearer '.length).trim();
     try {
-      req.user = jwt.verify(token, env.jwtAccessSecret, {
-        algorithms: ['HS256'],
-      }) as AuthPayload;
+      req.user = jwtKeyRing.verify(token);
     } catch {
       // ignore invalid optional auth
     }

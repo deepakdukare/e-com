@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Download, Plus, Search, Trash2, Upload } from 'lucide-react';
+import {
+  Download,
+  Edit3,
+  FolderTree,
+  History,
+  Layers,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 import { apiRequest } from '../api/client';
 import { AppDispatch, RootState } from '../store';
 import { showToast } from '../store/platformSlice';
-import { Product } from '../types/api';
+import { Category, PriceHistoryItem, Product } from '../types/api';
 
 interface ProductForm {
   name: string;
@@ -13,6 +23,7 @@ interface ProductForm {
   basePrice: number;
   status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
   description: string;
+  categoryId?: string;
 }
 
 export function CatalogModule() {
@@ -21,11 +32,26 @@ export function CatalogModule() {
   const { selectedVendorId } = useSelector((state: RootState) => state.platform);
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryTree, setCategoryTree] = useState<Category[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('');
+
   const [showCreate, setShowCreate] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [variantTarget, setVariantTarget] = useState<Product | null>(null);
+  const [variantSkuCode, setVariantSkuCode] = useState('');
+  const [variantAttrKey, setVariantAttrKey] = useState('color');
+  const [variantAttrVal, setVariantAttrVal] = useState('Midnight');
+  const [variantPrice, setVariantPrice] = useState(199.99);
+
+  const [priceHistory, setPriceHistory] = useState<{
+    skuCode: string;
+    items: PriceHistoryItem[];
+  } | null>(null);
+
   const [showImport, setShowImport] = useState(false);
   const [csvText, setCsvText] = useState(
     'name,sku,basePrice,status,description\nPro USB-C Hub,APX-HUB-01,79.99,ACTIVE,8-in-1 Aluminum Hub'
@@ -37,6 +63,16 @@ export function CatalogModule() {
   const { register, handleSubmit, reset } = useForm<ProductForm>({
     defaultValues: { status: 'DRAFT', basePrice: 99.99 },
   });
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ data: Category[]; tree: Category[] }>('/categories');
+      setCategories(res.data);
+      setCategoryTree(res.tree || []);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const loadProducts = useCallback(
     async (cursor?: string, append = false) => {
@@ -61,6 +97,10 @@ export function CatalogModule() {
     },
     [selectedVendorId, statusFilter, dispatch]
   );
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
 
   useEffect(() => {
     if (!searchQuery.trim()) {
@@ -90,11 +130,60 @@ export function CatalogModule() {
     try {
       await apiRequest(`/vendors/${selectedVendorId}/products`, {
         method: 'POST',
-        body: JSON.stringify(values),
+        body: JSON.stringify({
+          name: values.name,
+          sku: values.sku,
+          basePrice: values.basePrice,
+          status: values.status,
+          description: values.description,
+          categoryIds: values.categoryId ? [values.categoryId] : [],
+        }),
       });
       dispatch(showToast({ type: 'success', message: 'Product created' }));
       setShowCreate(false);
       reset();
+      loadProducts();
+    } catch (err) {
+      dispatch(showToast({ type: 'error', message: (err as Error).message }));
+    }
+  };
+
+  const handleUpdateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    try {
+      await apiRequest(`/vendors/${selectedVendorId}/products/${editingProduct.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: editingProduct.name,
+          description: editingProduct.description,
+          basePrice: Number(editingProduct.basePrice),
+          status: editingProduct.status,
+        }),
+      });
+      dispatch(showToast({ type: 'success', message: 'Product updated (version incremented)' }));
+      setEditingProduct(null);
+      loadProducts();
+    } catch (err) {
+      dispatch(showToast({ type: 'error', message: (err as Error).message }));
+    }
+  };
+
+  const handleAddVariant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!variantTarget) return;
+    try {
+      await apiRequest(`/vendors/${selectedVendorId}/products/${variantTarget.id}/skus`, {
+        method: 'POST',
+        body: JSON.stringify({
+          skuCode: variantSkuCode,
+          variantAttributes: { [variantAttrKey]: variantAttrVal },
+          price: Number(variantPrice),
+        }),
+      });
+      dispatch(showToast({ type: 'success', message: 'SKU variant added' }));
+      setVariantTarget(null);
+      setVariantSkuCode('');
       loadProducts();
     } catch (err) {
       dispatch(showToast({ type: 'error', message: (err as Error).message }));
@@ -125,8 +214,19 @@ export function CatalogModule() {
         method: 'PUT',
         body: JSON.stringify({ price, reason: 'Console adjustment' }),
       });
-      dispatch(showToast({ type: 'success', message: 'SKU price updated' }));
+      dispatch(showToast({ type: 'success', message: 'SKU price updated & logged in PriceHistory' }));
       loadProducts();
+    } catch (err) {
+      dispatch(showToast({ type: 'error', message: (err as Error).message }));
+    }
+  };
+
+  const viewPriceHistory = async (skuId: string, skuCode: string) => {
+    try {
+      const res = await apiRequest<{ data: PriceHistoryItem[] }>(
+        `/vendors/${selectedVendorId}/skus/${skuId}/price-history`
+      );
+      setPriceHistory({ skuCode, items: res.data });
     } catch (err) {
       dispatch(showToast({ type: 'error', message: (err as Error).message }));
     }
@@ -187,7 +287,7 @@ export function CatalogModule() {
         <div>
           <h1 className="text-2xl font-bold text-white">Product Catalog Management</h1>
           <p className="text-sm text-slate-400">
-            Cursor-paginated catalog, multi-SKU variants, status workflows &amp; CSV bulk ops.
+            Cursor-paginated catalog, category taxonomy, multi-SKU variants, version control &amp; CSV bulk ops.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -218,6 +318,28 @@ export function CatalogModule() {
           )}
         </div>
       </div>
+
+      {categoryTree.length > 0 && (
+        <div className="rounded-xl bg-slate-900/70 border border-slate-800 px-4 py-3 flex flex-wrap items-center gap-2 text-xs">
+          <span className="flex items-center gap-1.5 text-slate-400 font-semibold mr-2">
+            <FolderTree className="h-3.5 w-3.5 text-indigo-400" />
+            Taxonomy:
+          </span>
+          {categoryTree.map((cat) => (
+            <span
+              key={cat.id}
+              className="px-2.5 py-1 rounded-md bg-slate-950 border border-slate-800 text-slate-300"
+            >
+              {cat.name}
+              {cat.children && cat.children.length > 0 && (
+                <span className="text-indigo-300 ml-1">
+                  ({cat.children.map((c) => c.name).join(', ')})
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-3 items-center">
         <form onSubmit={handleSearch} className="flex-1 min-w-[260px] flex gap-2">
@@ -261,7 +383,7 @@ export function CatalogModule() {
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-950/60 text-xs uppercase text-slate-400">
               <tr>
-                <th className="px-5 py-3">Product &amp; SKUs</th>
+                <th className="px-5 py-3">Product &amp; SKU Variants</th>
                 <th className="px-5 py-3">Primary SKU</th>
                 <th className="px-5 py-3">Status</th>
                 <th className="px-5 py-3 text-right">Base Price</th>
@@ -280,20 +402,29 @@ export function CatalogModule() {
                     {p.skus && p.skus.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-1.5">
                         {p.skus.map((s) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            disabled={!canEditPrice}
-                            onClick={() => handlePriceUpdate(s.id, s.price)}
-                            title={
-                              canEditPrice
-                                ? 'Click to adjust SKU price'
-                                : 'Price modification restricted'
-                            }
-                            className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-300 hover:border-indigo-500 disabled:opacity-60"
-                          >
-                            {s.skuCode}: ${s.price.toFixed(2)}
-                          </button>
+                          <div key={s.id} className="inline-flex items-center rounded bg-slate-950 border border-slate-700">
+                            <button
+                              type="button"
+                              disabled={!canEditPrice}
+                              onClick={() => handlePriceUpdate(s.id, s.price)}
+                              title={
+                                canEditPrice
+                                  ? 'Click to adjust SKU price'
+                                  : 'Price modification restricted'
+                              }
+                              className="text-[11px] font-mono px-2 py-0.5 text-slate-300 hover:text-indigo-300 disabled:opacity-60"
+                            >
+                              {s.skuCode}: ${s.price.toFixed(2)}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => viewPriceHistory(s.id, s.skuCode)}
+                              title="View Price History"
+                              className="px-1.5 py-0.5 border-l border-slate-800 text-slate-400 hover:text-white"
+                            >
+                              <History className="h-3 w-3" />
+                            </button>
+                          </div>
                         ))}
                       </div>
                     )}
@@ -315,7 +446,29 @@ export function CatalogModule() {
                   <td className="px-5 py-3.5 text-right font-semibold text-white">
                     ${p.basePrice.toFixed(2)}
                   </td>
-                  <td className="px-5 py-3.5 text-right space-x-2">
+                  <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                    {canWrite && (
+                      <>
+                        <button
+                          onClick={() => setEditingProduct(p)}
+                          title="Edit Product"
+                          className="inline-flex items-center text-slate-300 hover:text-white p-1"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setVariantTarget(p);
+                            setVariantSkuCode(`${p.sku}-V2`);
+                            setVariantPrice(p.basePrice);
+                          }}
+                          title="Add SKU Variant"
+                          className="inline-flex items-center text-indigo-300 hover:text-indigo-200 p-1"
+                        >
+                          <Layers className="h-4 w-4" />
+                        </button>
+                      </>
+                    )}
                     {canWrite && p.status === 'DRAFT' && (
                       <button
                         onClick={() => handleStatusChange(p.id, 'ACTIVE')}
@@ -392,15 +545,31 @@ export function CatalogModule() {
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-xs text-slate-300 mb-1">Status</label>
-              <select
-                {...register('status')}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
-              >
-                <option value="DRAFT">DRAFT</option>
-                <option value="ACTIVE">ACTIVE</option>
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Status</label>
+                <select
+                  {...register('status')}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                >
+                  <option value="DRAFT">DRAFT</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Category</label>
+                <select
+                  {...register('categoryId')}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                >
+                  <option value="">Uncategorized</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div>
               <label className="block text-xs text-slate-300 mb-1">Description</label>
@@ -426,6 +595,174 @@ export function CatalogModule() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {editingProduct && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleUpdateProduct}
+            className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-md w-full space-y-4"
+          >
+            <h3 className="text-lg font-bold text-white">
+              Edit Product (v{editingProduct.version})
+            </h3>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Name</label>
+              <input
+                value={editingProduct.name}
+                onChange={(e) =>
+                  setEditingProduct({ ...editingProduct, name: e.target.value })
+                }
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Base Price ($)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={editingProduct.basePrice}
+                onChange={(e) =>
+                  setEditingProduct({
+                    ...editingProduct,
+                    basePrice: Number(e.target.value),
+                  })
+                }
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Description</label>
+              <textarea
+                rows={3}
+                value={editingProduct.description}
+                onChange={(e) =>
+                  setEditingProduct({ ...editingProduct, description: e.target.value })
+                }
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="px-4 py-2 text-xs rounded-lg border border-slate-700 text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {variantTarget && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleAddVariant}
+            className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-sm w-full space-y-4"
+          >
+            <h3 className="text-lg font-bold text-white">
+              Add SKU Variant: {variantTarget.name}
+            </h3>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">SKU Code</label>
+              <input
+                required
+                value={variantSkuCode}
+                onChange={(e) => setVariantSkuCode(e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Attribute</label>
+                <input
+                  value={variantAttrKey}
+                  onChange={(e) => setVariantAttrKey(e.target.value)}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Value</label>
+                <input
+                  value={variantAttrVal}
+                  onChange={(e) => setVariantAttrVal(e.target.value)}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Variant Price ($)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={variantPrice}
+                onChange={(e) => setVariantPrice(Number(e.target.value))}
+                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setVariantTarget(null)}
+                className="px-4 py-2 text-xs rounded-lg border border-slate-700 text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white"
+              >
+                Create SKU
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {priceHistory && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-md w-full space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">
+                Price History: {priceHistory.skuCode}
+              </h3>
+              <button
+                onClick={() => setPriceHistory(null)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+            {priceHistory.items.length === 0 ? (
+              <p className="text-xs text-slate-400">No price changes recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-800 max-h-64 overflow-y-auto">
+                {priceHistory.items.map((h) => (
+                  <div key={h.id} className="py-2 text-xs flex justify-between">
+                    <div>
+                      <div className="text-white">
+                        ${h.oldPrice.toFixed(2)} → ${h.newPrice.toFixed(2)}
+                      </div>
+                      <div className="text-slate-400">
+                        {h.changedBy} · {h.reason}
+                      </div>
+                    </div>
+                    <span className="text-slate-500">
+                      {new Date(h.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

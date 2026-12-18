@@ -1,4 +1,8 @@
 import { getSqliteDb, SqliteDatabase } from '../db/sqliteDb';
+import {
+  decryptSensitiveField,
+  encryptSensitiveField,
+} from '../security/encryption';
 import { Order, OrderItem, OrderStatus, Shipment } from '../types/domain';
 import { generateId } from '../utils/id';
 
@@ -77,7 +81,7 @@ export class OrderRepository {
         totalAmount: Number(row.total_amount),
         paymentStatus: String(row.payment_status),
         shippingAddress: JSON.parse(
-          String(row.shipping_address || '{}')
+          decryptSensitiveField(String(row.shipping_address || '{}'))
         ) as Record<string, string>,
         notes: row.notes ? String(row.notes) : null,
         items: itemsByOrder.get(id) || [],
@@ -133,7 +137,7 @@ export class OrderRepository {
         input.status || 'PENDING',
         totalAmount,
         input.paymentStatus || 'PAID',
-        JSON.stringify(input.shippingAddress || {}),
+        encryptSensitiveField(JSON.stringify(input.shippingAddress || {})),
         input.notes ?? null,
         now,
         now

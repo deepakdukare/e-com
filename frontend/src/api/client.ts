@@ -13,8 +13,17 @@ export function setAuthTokens(access: string | null, refresh: string | null) {
   else localStorage.removeItem('cc_refresh_token');
 }
 
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
 export function getStoredRefreshToken(): string | null {
   return refreshToken;
+}
+
+function getCsrfCookie(): string | null {
+  const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 async function tryRefreshToken(): Promise<boolean> {
@@ -47,6 +56,13 @@ export async function apiRequest<T>(
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
+  const method = (options.method || 'GET').toUpperCase();
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = getCsrfCookie();
+    if (csrf) {
+      headers.set('X-CSRF-Token', csrf);
+    }
+  }
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -76,4 +92,25 @@ export async function apiRequest<T>(
   }
 
   return (await res.json()) as T;
+}
+
+export function createPlatformWebSocket(
+  onMessage: (msg: { type: string; event?: { name: string; payload: unknown } }) => void,
+  onStatusChange?: (connected: boolean) => void
+): WebSocket | null {
+  if (!accessToken || typeof WebSocket === 'undefined') return null;
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${proto}//${window.location.host}/ws?token=${encodeURIComponent(accessToken)}`);
+
+  ws.onopen = () => onStatusChange?.(true);
+  ws.onclose = () => onStatusChange?.(false);
+  ws.onerror = () => onStatusChange?.(false);
+  ws.onmessage = (e) => {
+    try {
+      onMessage(JSON.parse(String(e.data)));
+    } catch {
+      // ignore malformed ws message
+    }
+  };
+  return ws;
 }

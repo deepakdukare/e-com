@@ -128,14 +128,56 @@ export class VendorRepository {
   }
 
   public listCategories(tenantId?: string): Category[] {
-    if (tenantId) {
-      const rows = this.db
-        .prepare('SELECT * FROM categories WHERE tenant_id = ? ORDER BY name ASC')
-        .all(tenantId);
-      return rows.map(mapCategory);
-    }
-    const rows = this.db.prepare('SELECT * FROM categories ORDER BY name ASC').all();
+    const rows = tenantId
+      ? this.db
+          .prepare('SELECT * FROM categories WHERE tenant_id = ? ORDER BY name ASC')
+          .all(tenantId)
+      : this.db.prepare('SELECT * FROM categories ORDER BY name ASC').all();
     return rows.map(mapCategory);
+  }
+
+  public getCategoryTree(tenantId?: string): Category[] {
+    const flat = this.listCategories(tenantId);
+    const byId = new Map<string, Category>();
+    for (const c of flat) {
+      byId.set(c.id, { ...c, children: [] });
+    }
+    const roots: Category[] = [];
+    for (const node of byId.values()) {
+      if (node.parentId && byId.has(node.parentId)) {
+        byId.get(node.parentId)!.children!.push(node);
+      } else {
+        roots.push(node);
+      }
+    }
+    return roots;
+  }
+
+  public createCategory(input: {
+    tenantId: string;
+    name: string;
+    slug: string;
+    parentId?: string | null;
+    description?: string | null;
+  }): Category {
+    const id = generateId('cat');
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO categories (id, tenant_id, name, slug, parent_id, description, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.tenantId,
+        input.name,
+        input.slug,
+        input.parentId ?? null,
+        input.description ?? null,
+        now
+      );
+    const row = this.db.prepare('SELECT * FROM categories WHERE id = ?').get(id)!;
+    return mapCategory(row);
   }
 }
 

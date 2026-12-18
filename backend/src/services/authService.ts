@@ -1,6 +1,5 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { getPermissionsForRole } from '../config/permissions';
 import {
@@ -8,9 +7,13 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '../errors/AppError';
-import { auditLogRepository } from '../repositories/auditLogRepository';
-import { userRepository } from '../repositories/userRepository';
-import { vendorRepository } from '../repositories/vendorRepository';
+import {
+  AuditLogRepository,
+  auditLogRepository,
+} from '../repositories/auditLogRepository';
+import { UserRepository, userRepository } from '../repositories/userRepository';
+import { VendorRepository, vendorRepository } from '../repositories/vendorRepository';
+import { jwtKeyRing } from '../security/jwtKeyRing';
 import { AuthPayload, User, UserRole } from '../types/domain';
 import { generateId } from '../utils/id';
 
@@ -32,6 +35,12 @@ function sanitizeUser(user: User) {
 }
 
 export class AuthService {
+  constructor(
+    private readonly users: UserRepository = userRepository,
+    private readonly vendors: VendorRepository = vendorRepository,
+    private readonly audits: AuditLogRepository = auditLogRepository
+  ) {}
+
   private signAccessToken(user: User): string {
     const payload: AuthPayload = {
       sub: user.id,
@@ -43,10 +52,7 @@ export class AuthService {
       permissions: getPermissionsForRole(user.role),
       assignedWarehouseIds: user.assignedWarehouseIds,
     };
-    return jwt.sign(payload, env.jwtAccessSecret, {
-      algorithm: 'HS256',
-      expiresIn: env.jwtAccessExpiresIn as jwt.SignOptions['expiresIn'],
-    });
+    return jwtKeyRing.sign(payload);
   }
 
   private issueRefreshToken(userId: string, existingFamilyId?: string): string {
@@ -57,7 +63,7 @@ export class AuthService {
       Date.now() + env.jwtRefreshExpiresDays * 24 * 60 * 60 * 1000
     ).toISOString();
 
-    userRepository.saveRefreshToken({
+    this.users.saveRefreshToken({
       tokenHash,
       userId,
       familyId,
@@ -68,7 +74,7 @@ export class AuthService {
   }
 
   public async login(email: string, password: string, ipAddress?: string) {
-    const user = userRepository.findByEmail(email);
+    const user = this.users.findByEmail(email);
     if (!user || !user.isActive) {
       throw new UnauthorizedError('Invalid email or password');
     }
@@ -81,7 +87,7 @@ export class AuthService {
     const accessToken = this.signAccessToken(user);
     const refreshToken = this.issueRefreshToken(user.id);
 
-    auditLogRepository.create({
+    this.audits.create({
       tenantId: user.tenantId,
       vendorId: user.vendorId,
       userId: user.id,
@@ -106,7 +112,7 @@ export class AuthService {
     role?: UserRole;
     vendorId?: string | null;
   }) {
-    const existing = userRepository.findByEmail(input.email);
+    const existing = this.users.findByEmail(input.email);
     if (existing) {
       throw new ConflictError('An account with this email already exists');
     }
@@ -116,7 +122,7 @@ export class AuthService {
     let vendorId: string | null = null;
 
     if (input.vendorId) {
-      const vendor = vendorRepository.findById(input.vendorId);
+      const vendor = this.vendors.findById(input.vendorId);
       if (!vendor) {
         throw new ValidationError('Specified vendorId does not exist');
       }
@@ -125,7 +131,7 @@ export class AuthService {
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
-    const user = userRepository.create({
+    const user = this.users.create({
       tenantId,
       vendorId,
       email: input.email,
@@ -150,29 +156,27 @@ export class AuthService {
     }
 
     const tokenHash = hashToken(rawRefreshToken);
-    const record = userRepository.findRefreshTokenByHash(tokenHash);
+    const record = this.users.findRefreshTokenByHash(tokenHash);
     if (!record) {
       throw new UnauthorizedError('Invalid refresh token');
     }
 
-    // Refresh token reuse detection
     if (record.revokedAt) {
-      userRepository.revokeTokenFamily(record.familyId);
+      this.users.revokeTokenFamily(record.familyId);
       throw new UnauthorizedError('Refresh token reuse detected; session revoked');
     }
 
     if (new Date(record.expiresAt).getTime() < Date.now()) {
-      userRepository.revokeRefreshToken(record.id);
+      this.users.revokeRefreshToken(record.id);
       throw new UnauthorizedError('Refresh token expired');
     }
 
-    const user = userRepository.findById(record.userId);
+    const user = this.users.findById(record.userId);
     if (!user || !user.isActive) {
       throw new UnauthorizedError('User account inactive');
     }
 
-    // Rotate refresh token
-    userRepository.revokeRefreshToken(record.id);
+    this.users.revokeRefreshToken(record.id);
     const accessToken = this.signAccessToken(user);
     const newRefreshToken = this.issueRefreshToken(user.id, record.familyId);
 
@@ -185,10 +189,24 @@ export class AuthService {
 
   public logout(rawRefreshToken?: string) {
     if (!rawRefreshToken) return;
-    const record = userRepository.findRefreshTokenByHash(hashToken(rawRefreshToken));
+    const record = this.users.findRefreshTokenByHash(hashToken(rawRefreshToken));
     if (record && !record.revokedAt) {
-      userRepository.revokeRefreshToken(record.id);
+      this.users.revokeRefreshToken(record.id);
     }
+  }
+
+  public rotateSigningKey(actorEmail: string) {
+    const newSecret = crypto.randomBytes(32).toString('hex');
+    const key = jwtKeyRing.rotateKey(newSecret);
+    this.audits.create({
+      tenantId: 'tenant_platform',
+      userEmail: actorEmail,
+      entityType: 'Security',
+      entityId: key.kid,
+      action: 'JWT_KEY_ROTATED',
+      changes: { activeKid: key.kid, ringSize: jwtKeyRing.listKeyIds().length },
+    });
+    return { activeKid: key.kid, keyIds: jwtKeyRing.listKeyIds() };
   }
 }
 

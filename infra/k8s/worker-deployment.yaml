@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ecommerce-worker
+  labels:
+    app: ecommerce-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ecommerce-worker
+  template:
+    metadata:
+      labels:
+        app: ecommerce-worker
+    spec:
+      containers:
+        - name: worker
+          image: ghcr.io/commercecore/ecommerce-api:latest
+          command: ["node", "dist/worker.js"]
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"

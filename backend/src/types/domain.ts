@@ -91,6 +91,7 @@ export interface Category {
   parentId: string | null;
   description: string | null;
   createdAt: string;
+  children?: Category[];
 }
 
 export interface SKU {
@@ -161,6 +162,7 @@ export interface InventoryLevel {
   reservedQuantity: number;
   reorderPoint: number;
   state: InventoryState;
+  expiryDate?: string | null;
   updatedAt: string;
 }
 

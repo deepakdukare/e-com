@@ -1,5 +1,7 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
+import { container } from '../src/container';
+import { TOKENS } from '../src/bootstrapContainer';
 import {
   closeSqliteDb,
   getSqliteDb,
@@ -7,6 +9,7 @@ import {
 } from '../src/db/sqliteDb';
 import { cache } from '../src/infrastructure/cache';
 import { clearRateLimitBuckets } from '../src/infrastructure/rateLimiter';
+import { decryptSensitiveField, encryptSensitiveField } from '../src/security/encryption';
 import { seedIfEmpty } from '../src/seed/seedData';
 
 const app = createApp();
@@ -256,6 +259,104 @@ describe('Multi-Vendor E-Commerce & Inventory Platform API', () => {
         .get('/api/v1/inventory/sku_apex_03a/levels')
         .set('Authorization', `Bearer ${owner.accessToken}`);
       expect(afterLevels.body.data[0].reservedQuantity).toBe(initialReserved);
+    });
+  });
+
+  describe('Deep Enterprise Security, BI Analytics, IoC & Observability', () => {
+    it('encrypts shipping address PII at rest with AES-256-GCM and decrypts on read', async () => {
+      const cipher = encryptSensitiveField('{"city":"Austin"}');
+      expect(cipher.startsWith('enc:v1:')).toBe(true);
+      expect(decryptSensitiveField(cipher)).toBe('{"city":"Austin"}');
+
+      const owner = await loginAs('owner@apexelectronics.io');
+      const created = await request(app)
+        .post('/api/v1/vendors/vend_apex/orders')
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .send({
+          customerName: 'PII Test',
+          customerEmail: 'pii@acme.io',
+          shippingAddress: { city: 'Seattle', country: 'US' },
+          items: [{ skuId: 'sku_apex_03a', quantity: 1 }],
+        });
+      expect(created.status).toBe(201);
+      expect(created.body.shippingAddress).toEqual({ city: 'Seattle', country: 'US' });
+
+      const db = getSqliteDb();
+      const rawRow = db
+        .prepare('SELECT shipping_address FROM orders WHERE id = ?')
+        .get(created.body.id) as { shipping_address: string };
+      expect(rawRow.shipping_address.startsWith('enc:v1:')).toBe(true);
+    });
+
+    it('rotates JWT signing keys seamlessly while verifying prior active tokens', async () => {
+      const admin = await loginAs('admin@platform.io');
+      const rotated = await request(app)
+        .post('/api/v1/auth/rotate-key')
+        .set('Authorization', `Bearer ${admin.accessToken}`);
+      expect(rotated.status).toBe(200);
+      expect(rotated.body.keyIds.length).toBeGreaterThanOrEqual(2);
+
+      // Existing token signed with previous kid still authenticates
+      const me = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${admin.accessToken}`);
+      expect(me.status).toBe(200);
+    });
+
+    it('sanitizes XSS payloads, enforces CSRF cookie check, and exposes 6 BI dashboards + Prometheus metrics', async () => {
+      const owner = await loginAs('owner@apexelectronics.io');
+
+      // XSS sanitization
+      const prod = await request(app)
+        .post('/api/v1/vendors/vend_apex/products')
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .send({
+          name: 'Safe Speaker',
+          description: '<script>alert("xss")</script>Studio audio',
+          basePrice: 99,
+          sku: 'APX-XSS-01',
+        });
+      expect(prod.status).toBe(201);
+      expect(prod.body.description).toBe('Studio audio');
+
+      // CSRF protection when XSRF-TOKEN cookie is present
+      const csrfFail = await request(app)
+        .post('/api/v1/vendors/vend_apex/products')
+        .set('Authorization', `Bearer ${owner.accessToken}`)
+        .set('Cookie', ['XSRF-TOKEN=valid_csrf_123'])
+        .set('X-CSRF-Token', 'wrong_token')
+        .send({ name: 'Blocked', basePrice: 10, sku: 'APX-CSRF-1' });
+      expect(csrfFail.status).toBe(403);
+
+      // Category tree & 6 BI endpoints
+      const catRes = await request(app)
+        .get('/api/v1/categories')
+        .set('Authorization', `Bearer ${owner.accessToken}`);
+      expect(catRes.status).toBe(200);
+      expect(catRes.body.tree.length).toBeGreaterThanOrEqual(1);
+
+      const endpoints = [
+        '/api/v1/analytics/dashboard/sales',
+        '/api/v1/analytics/inventory/health',
+        '/api/v1/analytics/orders/performance',
+        '/api/v1/analytics/products/analytics',
+        '/api/v1/analytics/customers/insights',
+        '/api/v1/analytics/financial/reports',
+        '/api/v1/analytics/custom-report',
+        '/api/v1/metrics/summary',
+      ];
+      for (const ep of endpoints) {
+        const res = await request(app)
+          .get(ep)
+          .set('Authorization', `Bearer ${owner.accessToken}`);
+        expect(res.status).toBe(200);
+      }
+
+      const prom = await request(app).get('/metrics');
+      expect(prom.status).toBe(200);
+      expect(prom.text).toContain('http_requests_total');
+
+      expect(container.has(TOKENS.AuthService)).toBe(true);
     });
   });
 });

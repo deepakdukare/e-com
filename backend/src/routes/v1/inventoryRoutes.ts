@@ -15,6 +15,7 @@ const adjustSchema = z.object({
   reason: z.string().optional(),
   reorderPoint: z.coerce.number().int().nonnegative().optional(),
   markDiscontinued: z.boolean().optional(),
+  expiryDate: z.string().optional().nullable(),
 });
 
 const reserveSchema = z.object({
@@ -60,7 +61,7 @@ router.get(
       const type = req.query.type ? (String(req.query.type) as MovementType) : undefined;
       const limit = req.query.limit ? Number(req.query.limit) : 50;
       const data = inventoryService.getMovements(
-        req.params.skuId,
+        String(req.params.skuId),
         { warehouseId, type, limit },
         req.user!
       );
@@ -76,7 +77,7 @@ router.get(
   requirePermission(PERMISSIONS.INVENTORY_READ),
   (req, res, next) => {
     try {
-      res.json({ data: inventoryService.getLevelsBySku(req.params.skuId, req.user!) });
+      res.json({ data: inventoryService.getLevelsBySku(String(req.params.skuId), req.user!) });
     } catch (err) {
       next(err);
     }
@@ -89,7 +90,7 @@ router.post(
   validateBody(adjustSchema),
   (req, res, next) => {
     try {
-      res.json(inventoryService.adjustStock(req.params.skuId, req.body, req.user!));
+      res.json(inventoryService.adjustStock(String(req.params.skuId), req.body, req.user!));
     } catch (err) {
       next(err);
     }
@@ -102,7 +103,7 @@ router.post(
   validateBody(reserveSchema),
   (req, res, next) => {
     try {
-      res.json(inventoryService.reserveStock(req.params.skuId, req.body, req.user!));
+      res.json(inventoryService.reserveStock(String(req.params.skuId), req.body, req.user!));
     } catch (err) {
       next(err);
     }
@@ -115,7 +116,7 @@ router.post(
   validateBody(transferSchema),
   (req, res, next) => {
     try {
-      res.json(inventoryService.transferStock(req.params.skuId, req.body, req.user!));
+      res.json(inventoryService.transferStock(String(req.params.skuId), req.body, req.user!));
     } catch (err) {
       next(err);
     }

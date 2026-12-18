@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -6,10 +6,13 @@ import {
   Building2,
   LogOut,
   Package,
-  ShoppingCart,
+  Radio,
   Shield,
+  ShoppingCart,
+  Store,
 } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
+import { createPlatformWebSocket } from '../api/client';
 import { AppDispatch, RootState } from '../store';
 import { logoutUser } from '../store/authSlice';
 import {
@@ -17,6 +20,7 @@ import {
   clearToast,
   setActiveTab,
   setSelectedVendorId,
+  showToast,
 } from '../store/platformSlice';
 
 const NAV_ITEMS: Array<{
@@ -25,11 +29,11 @@ const NAV_ITEMS: Array<{
   icon: typeof BarChart3;
   permission?: string;
 }> = [
-  { id: 'analytics', label: 'Analytics & KPIs', icon: BarChart3, permission: 'analytics:read' },
+  { id: 'analytics', label: 'Executive BI (6 Views)', icon: BarChart3, permission: 'analytics:read' },
   { id: 'catalog', label: 'Product Catalog', icon: Package, permission: 'products:read' },
   { id: 'inventory', label: 'Inventory & Warehouses', icon: Boxes, permission: 'inventory:read' },
   { id: 'orders', label: 'Order Pipeline', icon: ShoppingCart, permission: 'orders:read' },
-  { id: 'audit', label: 'Audit & Events', icon: Activity, permission: 'audit:read' },
+  { id: 'audit', label: 'Audit, Metrics & Events', icon: Activity, permission: 'audit:read' },
 ];
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -38,32 +42,68 @@ export function Layout({ children }: { children: ReactNode }) {
   const { vendors, selectedVendorId, activeTab, toast } = useSelector(
     (state: RootState) => state.platform
   );
+  const [wsConnected, setWsConnected] = useState(false);
 
-  const visibleNav = NAV_ITEMS.filter(
-    (item) => !item.permission || user?.permissions.includes(item.permission)
-  );
+  useEffect(() => {
+    const ws = createPlatformWebSocket(
+      (msg) => {
+        if (msg.type === 'domain.event' && msg.event) {
+          dispatch(
+            showToast({
+              type: 'success',
+              message: `Live Event: ${msg.event.name}`,
+            })
+          );
+        }
+      },
+      (connected) => setWsConnected(connected)
+    );
+    return () => {
+      ws?.close();
+    };
+  }, [dispatch, user?.id]);
+
+  const isCustomer = user?.role === 'CUSTOMER';
+  const visibleNav = isCustomer
+    ? [{ id: 'catalog' as ActiveTab, label: 'Storefront & Orders', icon: Store }]
+    : NAV_ITEMS.filter(
+        (item) => !item.permission || user?.permissions.includes(item.permission)
+      );
 
   return (
     <div className="min-h-screen flex bg-slate-950 text-slate-100">
       <aside className="w-64 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0">
         <div className="p-5 border-b border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white">
-              CC
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white">
+                CC
+              </div>
+              <div>
+                <div className="font-bold text-white leading-tight">CommerceCore</div>
+                <div className="text-[11px] text-slate-400">Enterprise Platform v1</div>
+              </div>
             </div>
-            <div>
-              <div className="font-bold text-white leading-tight">CommerceCore</div>
-              <div className="text-[11px] text-slate-400">Enterprise Platform v1</div>
-            </div>
+            <span
+              title={wsConnected ? 'WebSocket live stream connected' : 'WebSocket offline'}
+              className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border ${
+                wsConnected
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : 'bg-slate-800 text-slate-400 border-slate-700'
+              }`}
+            >
+              <Radio className="h-2.5 w-2.5" />
+              {wsConnected ? 'Live' : 'WS'}
+            </span>
           </div>
         </div>
 
         <div className="p-4 border-b border-slate-800">
           <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
             <Building2 className="h-3.5 w-3.5" />
-            Tenant Scope
+            {isCustomer ? 'Select Vendor Store' : 'Tenant Scope'}
           </label>
-          {user?.role === 'ADMIN' && vendors.length > 0 ? (
+          {(user?.role === 'ADMIN' || isCustomer) && vendors.length > 0 ? (
             <select
               value={selectedVendorId}
               onChange={(e) => dispatch(setSelectedVendorId(e.target.value))}
@@ -87,7 +127,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <nav className="flex-1 p-3 space-y-1">
           {visibleNav.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id;
+            const active = isCustomer || activeTab === item.id;
             return (
               <button
                 key={item.id}

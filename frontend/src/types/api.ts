@@ -46,6 +46,15 @@ export interface SKU {
   isActive: boolean;
 }
 
+export interface Category {
+  id: string;
+  tenantId: string;
+  name: string;
+  slug: string;
+  parentId: string | null;
+  children?: Category[];
+}
+
 export interface Product {
   id: string;
   vendorId: string;
@@ -55,7 +64,18 @@ export interface Product {
   sku: string;
   status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
   version: number;
+  categoryIds?: string[];
   skus?: SKU[];
+  createdAt: string;
+}
+
+export interface PriceHistoryItem {
+  id: string;
+  skuId: string;
+  oldPrice: number;
+  newPrice: number;
+  changedBy: string;
+  reason: string | null;
   createdAt: string;
 }
 
@@ -72,6 +92,8 @@ export interface InventoryLevel {
   reservedQuantity: number;
   reorderPoint: number;
   state: 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'DISCONTINUED' | 'RESERVED';
+  expiryDate?: string | null;
+  alertType?: string;
   updatedAt: string;
 }
 
@@ -127,6 +149,7 @@ export interface Order {
   status: OrderStatus;
   totalAmount: number;
   paymentStatus: string;
+  shippingAddress?: Record<string, string>;
   items: OrderItem[];
   shipments: Shipment[];
   createdAt: string;

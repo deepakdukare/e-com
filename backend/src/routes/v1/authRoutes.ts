@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../../config/env';
-import { authenticate } from '../../middleware/auth';
+import { authenticate, requireRoles } from '../../middleware/auth';
 import { validateBody } from '../../middleware/validate';
+import { issueCsrfToken } from '../../security/securityMiddleware';
 import { authService } from '../../services/authService';
 
 const router = Router();
@@ -30,13 +31,20 @@ function setRefreshCookie(res: import('express').Response, token: string) {
   });
 }
 
+router.get('/csrf-token', (_req, res) => {
+  const csrfToken = issueCsrfToken(res);
+  res.json({ csrfToken });
+});
+
 router.post('/login', validateBody(loginSchema), async (req, res, next) => {
   try {
     const result = await authService.login(req.body.email, req.body.password, req.ip);
     setRefreshCookie(res, result.refreshToken);
+    const csrfToken = issueCsrfToken(res);
     res.json({
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      csrfToken,
       user: result.user,
     });
   } catch (err) {
@@ -48,9 +56,11 @@ router.post('/register', validateBody(registerSchema), async (req, res, next) =>
   try {
     const result = await authService.register(req.body);
     setRefreshCookie(res, result.refreshToken);
+    const csrfToken = issueCsrfToken(res);
     res.status(201).json({
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      csrfToken,
       user: result.user,
     });
   } catch (err) {
@@ -83,6 +93,11 @@ router.post('/logout', (req, res) => {
   authService.logout(token);
   res.clearCookie('refreshToken', { path: '/api/v1/auth' });
   res.json({ success: true });
+});
+
+router.post('/rotate-key', authenticate, requireRoles('ADMIN'), (req, res) => {
+  const rotated = authService.rotateSigningKey(req.user!.email);
+  res.json(rotated);
 });
 
 router.get('/me', authenticate, (req, res) => {

@@ -1,0 +1,75 @@
+terraform {
+  required_version = ">= 1.6.0"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = var.aws_region
+}
+
+variable "aws_region" {
+  type    = string
+  default = "us-east-1"
+}
+
+variable "environment" {
+  type    = string
+  default = "production"
+}
+
+resource "aws_kms_key" "platform_kms" {
+  description             = "KMS key for CommerceCore RDS, S3, and PII encryption"
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+}
+
+resource "aws_s3_bucket" "vendor_assets" {
+  bucket = "commercecore-vendor-assets-${var.environment}"
+}
+
+resource "aws_s3_bucket_versioning" "vendor_assets_versioning" {
+  bucket = aws_s3_bucket.vendor_assets.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "vendor_assets_sse" {
+  bucket = aws_s3_bucket.vendor_assets.id
+  rule {
+    apply_server_side_encryption_by_default {
+      kms_master_key_id = aws_kms_key.platform_kms.arn
+      sse_algorithm     = "aws:kms"
+    }
+  }
+}
+
+resource "aws_db_instance" "postgres" {
+  identifier              = "commercecore-${var.environment}-pg15"
+  engine                  = "postgres"
+  engine_version          = "15.4"
+  instance_class          = "db.m6i.large"
+  allocated_storage       = 100
+  multi_az                = true
+  storage_encrypted       = true
+  kms_key_id              = aws_kms_key.platform_kms.arn
+  backup_retention_period = 35
+  skip_final_snapshot     = false
+}
+
+resource "aws_elasticache_replication_group" "redis" {
+  replication_group_id = "commercecore-${var.environment}-redis"
+  description          = "Redis 7 cluster for caching and rate limiting"
+  engine               = "redis"
+  engine_version       = "7.0"
+  node_type            = "cache.r6g.large"
+  num_node_groups      = 3
+  replicas_per_node_group = 1
+  at_rest_encryption_enabled = true
+  transit_encryption_enabled = true
+}

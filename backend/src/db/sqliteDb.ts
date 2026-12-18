@@ -187,6 +187,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       reserved_quantity INTEGER NOT NULL DEFAULT 0,
       reorder_point INTEGER NOT NULL DEFAULT 10,
       state TEXT NOT NULL DEFAULT 'IN_STOCK',
+      expiry_date TEXT,
       updated_at TEXT NOT NULL,
       UNIQUE(sku_id, warehouse_id),
       FOREIGN KEY (vendor_id) REFERENCES vendors(id),
@@ -278,4 +279,10 @@ export function initializeSchema(db: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity_type, entity_id);
     CREATE INDEX IF NOT EXISTS idx_audit_tenant_created ON audit_logs(tenant_id, created_at);
   `);
+
+  // Safe migration for pre-existing local SQLite databases
+  const cols = db.prepare("PRAGMA table_info('inventory_levels')").all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'expiry_date')) {
+    db.exec('ALTER TABLE inventory_levels ADD COLUMN expiry_date TEXT;');
+  }
 }

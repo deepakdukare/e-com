@@ -59,6 +59,7 @@ export class InventoryService {
       reason?: string;
       reorderPoint?: number;
       markDiscontinued?: boolean;
+      expiryDate?: string | null;
     },
     actor: AuthPayload
   ) {
@@ -96,6 +97,7 @@ export class InventoryService {
       reservedQuantity: reservedQty,
       reorderPoint,
       state: nextState,
+      expiryDate: input.expiryDate,
     });
 
     const movementType: MovementType =

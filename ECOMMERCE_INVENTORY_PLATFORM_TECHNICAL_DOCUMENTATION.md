@@ -351,7 +351,7 @@ Status: 201 Created
   }
 }
 ```
-verify this if all the featutres are implemented
+
 
 ---
 
@@ -469,6 +469,7 @@ Domain events published for order state changes, inventory movements, and vendor
 - **Auto-scaling**: Kubernetes HPA based on CPU (70%) and memory (80%)
 - **Message Queue**: Decouples services for async processing
 - **Sharding Strategy**: By vendor_id for future horizontal partitioning
+.
 
 ---
 
@@ -504,6 +505,8 @@ Domain events published for order state changes, inventory movements, and vendor
 - **PCI-DSS**: For payment processing (delegated to payment gateway)
 - **SOC 2 Type II**: Annual audit for security and availability controls
 - **Data Retention**: 7-year retention policy for financial records
+
+
 
 ---
 
@@ -559,6 +562,7 @@ Domain events published for order state changes, inventory movements, and vendor
 - **Dashboard**: Grafana for real-time visualization and trend analysis
 
 ---
+verify this if all the featutres are implemented
 
 ## CONCLUSION
 

@@ -38,8 +38,8 @@ public class User {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
-    @Column(name = "mfa_enabled", nullable = false)
-    private boolean mfaEnabled = false;
+    @Column(name = "mfa_enabled", columnDefinition = "boolean default false")
+    private Boolean mfaEnabled = false;
 
     @Column(name = "mfa_secret")
     private String mfaSecret;
@@ -68,7 +68,7 @@ public class User {
     public void setAssignedWarehouseIds(String assignedWarehouseIds) { this.assignedWarehouseIds = assignedWarehouseIds; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
-    public boolean isMfaEnabled() { return mfaEnabled; }
+    public boolean isMfaEnabled() { return Boolean.TRUE.equals(mfaEnabled); }
     public void setMfaEnabled(boolean mfaEnabled) { this.mfaEnabled = mfaEnabled; }
     public String getMfaSecret() { return mfaSecret; }
     public void setMfaSecret(String mfaSecret) { this.mfaSecret = mfaSecret; }

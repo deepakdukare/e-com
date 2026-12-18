@@ -27,7 +27,7 @@ public class RefreshToken {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
-    @Column(name = "last_active_at", nullable = false)
+    @Column(name = "last_active_at")
     private Instant lastActiveAt = Instant.now();
 
     @Column(name = "created_at", nullable = false)

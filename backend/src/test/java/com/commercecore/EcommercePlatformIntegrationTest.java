@@ -1,0 +1,361 @@
+package com.commercecore;
+
+import com.commercecore.domain.Order;
+import com.commercecore.domain.Product;
+import com.commercecore.repository.OrderRepository;
+import com.commercecore.repository.ProductRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class EcommercePlatformIntegrationTest {
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private ProductRepository productRepository;
+
+    private record AuthTokens(String accessToken, String refreshToken, String csrfToken) {}
+
+    private AuthTokens login(String email, String password) throws Exception {
+        String body = objectMapper.writeValueAsString(Map.of("email", email, "password", password));
+        MvcResult res = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andReturn();
+        JsonNode json = objectMapper.readTree(res.getResponse().getContentAsString());
+        return new AuthTokens(
+                json.get("accessToken").asText(),
+                json.get("refreshToken").asText(),
+                json.get("csrfToken").asText()
+        );
+    }
+
+    @Test
+    void healthAndMetricsExposeTelemetry() throws Exception {
+        mockMvc.perform(get("/api/v1/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"))
+                .andExpect(jsonPath("$.service").value("commerce-core-java-api"))
+                .andExpect(jsonPath("$.activeJwtKid").isNotEmpty());
+
+        mockMvc.perform(get("/metrics"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("commerce_http_requests_total")));
+    }
+
+    @Test
+    void authRefreshRotationAndReuseDetection() throws Exception {
+        AuthTokens tokens = login("owner@apexelectronics.io", "Password123!");
+
+        // Valid rotation
+        MvcResult rotatedRes = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", tokens.refreshToken()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andReturn();
+        String nextRefresh = objectMapper.readTree(rotatedRes.getResponse().getContentAsString()).get("refreshToken").asText();
+        assertNotEquals(tokens.refreshToken(), nextRefresh);
+
+        // Reuse old revoked refresh token -> 401 and revokes family
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", tokens.refreshToken()))))
+                .andExpect(status().isUnauthorized());
+
+        // Subsequent use of child token also fails
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", nextRefresh))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rbacTenantIsolationAndJwtRotation() throws Exception {
+        AuthTokens apexOwner = login("owner@apexelectronics.io", "Password123!");
+        AuthTokens apexManager = login("manager@apexelectronics.io", "Password123!");
+        AuthTokens warehouseMgr = login("warehouse@apexelectronics.io", "Password123!");
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+
+        // Cross-tenant access denied
+        mockMvc.perform(get("/api/v1/vendors/vend_nordic/products")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Vendor Manager cannot change SKU pricing
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/skus/sku_apex_01a/price")
+                        .header("Authorization", "Bearer " + apexManager.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"price\": 275.00, \"reason\": \"Unauthorized attempt\"}"))
+                .andExpect(status().isForbidden());
+
+        // Vendor Owner can update SKU price & records PriceHistory
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/skus/sku_apex_01a/price")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"price\": 289.00, \"reason\": \"Seasonal discount\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sku.price").value(289.00));
+
+        // Warehouse Manager restricted to assigned warehouse wh_apex_east
+        mockMvc.perform(post("/api/v1/inventory/sku_apex_01a/adjust")
+                        .header("Authorization", "Bearer " + warehouseMgr.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"warehouseId\":\"wh_apex_west\",\"delta\":5,\"reason\":\"Wrong warehouse\"}"))
+                .andExpect(status().isForbidden());
+
+        // Admin rotates JWT key & old/new tokens still verify
+        mockMvc.perform(post("/api/v1/auth/rotate-key")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeKid").isNotEmpty());
+
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.role").value("ADMIN"));
+
+        // GDPR personal data export
+        mockMvc.perform(get("/api/v1/auth/export-my-data")
+                        .header("Authorization", "Bearer " + apexOwner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gdprSubject.email").value("owner@apexelectronics.io"));
+    }
+
+    @Test
+    void catalogPaginationSearchVariantsAndCsvImportExport() throws Exception {
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+
+        // Cursor pagination limit=2
+        MvcResult page1 = mockMvc.perform(get("/api/v1/vendors/vend_apex/products?limit=2")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andReturn();
+
+        String nextCursor = objectMapper.readTree(page1.getResponse().getContentAsString()).get("nextCursor").asText();
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products?limit=2&cursor=" + nextCursor)
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(greaterThanOrEqualTo(1))));
+
+        // Full-text search
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products/search?q=AeroPro")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(greaterThanOrEqualTo(1)));
+
+        // Create product + HATEOAS + status transition + SKU variant + XSS sanitization
+        MvcResult created = mockMvc.perform(post("/api/v1/vendors/vend_apex/products")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Studio DAC <script>alert(1)</script>\",\"sku\":\"APX-DAC-900\",\"price\":450.00,\"status\":\"draft\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$._links.self.href").isNotEmpty())
+                .andExpect(jsonPath("$.name").value(not(containsString("<script>"))))
+                .andReturn();
+        String prodId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/products/" + prodId)
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        // CSV Import & Export
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products/import")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"csv\":\"name,sku,price,status\\nBulk Cable,APX-CBL-101,19.99,ACTIVE\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.importedCount").value(1));
+
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products/export")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("APX-CBL-101")));
+    }
+
+    @Test
+    void inventoryStatesTransfersAlertsAndOrderPipelineWithAesEncryption() throws Exception {
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+        AuthTokens customer = login("customer@shopper.io", "Password123!");
+
+        // Alerts include LOW_STOCK, OUT_OF_STOCK, and EXPIRING_SOON
+        mockMvc.perform(get("/api/v1/inventory/alerts")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(greaterThanOrEqualTo(3))));
+
+        // Inter-warehouse transfer
+        mockMvc.perform(post("/api/v1/inventory/sku_apex_01a/transfer")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromWarehouseId\":\"wh_apex_east\",\"toWarehouseId\":\"wh_apex_west\",\"quantity\":5,\"reason\":\"Rebalance\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.movement.type").value("TRANSFER"));
+
+        // Customer places order -> stock reserved + shippingAddress encrypted at rest + decrypted in DTO
+        MvcResult orderRes = mockMvc.perform(post("/api/v1/vendors/vend_apex/orders")
+                        .header("Authorization", "Bearer " + customer.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Jordan Taylor\",\"customerEmail\":\"customer@shopper.io\",\"shippingAddress\":{\"street\":\"100 Pine St\",\"city\":\"Austin\"},\"items\":[{\"skuId\":\"sku_apex_02a\",\"quantity\":2}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.shippingAddressEncrypted").value(true))
+                .andExpect(jsonPath("$.shippingAddress.city").value("Austin"))
+                .andReturn();
+        String orderId = objectMapper.readTree(orderRes.getResponse().getContentAsString()).get("id").asText();
+
+        Order persisted = orderRepository.findById(orderId).orElseThrow();
+        assertTrue(persisted.getShippingAddress().startsWith("enc:v1:"), "Shipping address must be AES-GCM encrypted in DB");
+
+        // Order lifecycle -> CONFIRMED -> PROCESSING -> READY_TO_SHIP -> Shipment -> DELIVERED
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + orderId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CONFIRMED\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + orderId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"PROCESSING\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + orderId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"READY_TO_SHIP\"}"))
+                .andExpect(status().isOk());
+
+        MvcResult shipRes = mockMvc.perform(post("/api/v1/vendors/vend_apex/orders/" + orderId + "/shipment")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"carrier\":\"UPS Express\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.order.status").value("SHIPPED"))
+                .andReturn();
+        String shipId = objectMapper.readTree(shipRes.getResponse().getContentAsString()).get("shipment").get("id").asText();
+
+        mockMvc.perform(get("/api/v1/shipments/" + shipId + "/label.pdf"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("UPS Express")));
+
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + orderId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"DELIVERED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("SETTLED"));
+    }
+
+    @Test
+    void biDashboardsArchivalAndRealtimeWebSocketEvents() throws Exception {
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+
+        // BI Modules
+        for (String endpoint : List.of(
+                "/api/v1/analytics/dashboard/sales",
+                "/api/v1/analytics/inventory/health",
+                "/api/v1/analytics/orders/performance",
+                "/api/v1/analytics/products/top-sellers",
+                "/api/v1/analytics/customers/insights",
+                "/api/v1/analytics/financial/reports",
+                "/api/v1/analytics/custom-report")) {
+            mockMvc.perform(get(endpoint).header("Authorization", "Bearer " + owner.accessToken()))
+                    .andExpect(status().isOk());
+        }
+
+        // Archival Worker test
+        Product oldDraft = new Product();
+        oldDraft.setId("prod_arch_test");
+        oldDraft.setTenantId("tenant_apex");
+        oldDraft.setVendorId("vend_apex");
+        oldDraft.setName("Legacy Archived Item");
+        oldDraft.setSku("APX-OLD-999");
+        oldDraft.setBasePrice(new java.math.BigDecimal("10.00"));
+        oldDraft.setStatus(com.commercecore.domain.Enums.ProductStatus.ARCHIVED);
+        oldDraft.setUpdatedAt(Instant.now().minus(800, ChronoUnit.DAYS));
+        productRepository.save(oldDraft);
+
+        mockMvc.perform(post("/api/v1/archive/run")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.archivedProducts").value(greaterThanOrEqualTo(1)));
+
+        // Real-time WebSocket domain event delivery
+        BlockingQueue<String> messages = new LinkedBlockingQueue<>();
+        StandardWebSocketClient wsClient = new StandardWebSocketClient();
+        WebSocketSession session = wsClient.execute(new TextWebSocketHandler() {
+            @Override
+            protected void handleTextMessage(WebSocketSession s, TextMessage message) {
+                messages.offer(message.getPayload());
+            }
+        }, "ws://localhost:" + port + "/ws?token=" + owner.accessToken()).get(5, TimeUnit.SECONDS);
+
+        try {
+            String connectedMsg = messages.poll(5, TimeUnit.SECONDS);
+            assertNotNull(connectedMsg);
+            assertTrue(connectedMsg.contains("ws.connected"));
+
+            // Trigger event
+            mockMvc.perform(post("/api/v1/vendors/vend_apex/warehouses")
+                            .header("Authorization", "Bearer " + owner.accessToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"Live WS Hub\",\"code\":\"WS-01\",\"location\":\"Boston, MA\"}"))
+                    .andExpect(status().isCreated());
+
+            String eventMsg = messages.poll(5, TimeUnit.SECONDS);
+            assertNotNull(eventMsg);
+            assertTrue(eventMsg.contains("warehouse.created"));
+        } finally {
+            session.close();
+        }
+    }
+}

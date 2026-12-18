@@ -1,19 +1,11 @@
-FROM node:20-alpine AS builder
+FROM eclipse-temurin:21-jdk-alpine AS builder
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY tsconfig.json ./
-COPY prisma ./prisma
+COPY pom.xml ./
 COPY src ./src
-RUN npx prisma generate && npm run build
+RUN apk add --no-cache maven && mvn -B clean package -DskipTests
 
-FROM node:20-alpine AS runner
+FROM eclipse-temurin:21-jre-alpine AS runner
 WORKDIR /app
-ENV NODE_ENV=production
-COPY --from=builder /app/package*.json ./
-RUN npm ci --omit=dev
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/prisma ./prisma
-RUN npx prisma generate
+COPY --from=builder /app/target/*.jar app.jar
 EXPOSE 4000
-CMD ["node", "dist/server.js"]
+ENTRYPOINT ["java", "-jar", "app.jar"]

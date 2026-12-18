@@ -4,24 +4,20 @@ Implementation of the architecture defined in [ECOMMERCE_INVENTORY_PLATFORM_TECH
 
 ## Architecture Overview
 
-- **Backend (`backend/`)**: Node.js + Express + TypeScript + Zod + JWT + Prisma (PostgreSQL 15 schema + RLS SQL) + built-in zero-dependency SQLite local store (`node:sqlite`) + Redis cache with in-memory fallback + Event-driven domain event bus.
+- **Backend (`backend/`)**: Java 21 + Spring Boot 3.4 + Spring Data JPA + Spring Security + WebSocket + JJWT + BCrypt + AES-256-GCM PII encryption + Prometheus `/metrics` + H2 (PostgreSQL compatibility mode for zero-dependency local dev) & PostgreSQL 15 + RLS/Partitioning SQL (`prod` profile).
 - **Frontend (`frontend/`)**: React 18 + TypeScript + Vite + Redux Toolkit + Tailwind CSS + Recharts + React Hook Form.
-- **Infrastructure (`infra/`, `docker-compose.yml`, `.github/workflows/ci.yml`)**: Docker multi-stage builds, PostgreSQL 15 + Redis 7 Compose stack, Kubernetes Deployment & HPA, and GitHub Actions CI.
+- **Infrastructure (`infra/`, `docker-compose.yml`, `.github/workflows/ci.yml`)**: Docker multi-stage JDK 21 builds, PostgreSQL 15 + Redis 7 Compose stack, Kubernetes Deployment & HPA, and GitHub Actions CI.
 
 ## Quick Start (Local Development)
 
-1. **Install dependencies**
+1. **Start the Java Spring Boot Backend** (auto-seeds multi-vendor demo data on first boot):
    ```bash
-   npm run install:all
+   cd backend
+   ./mvnw.cmd spring-boot:run
    ```
+   API runs at `http://localhost:4000/api/v1` and WebSocket at `ws://localhost:4000/ws`.
 
-2. **Start the Backend API** (seeds realistic multi-vendor demo data automatically on first boot):
-   ```bash
-   npm run dev:backend
-   ```
-   API runs at `http://localhost:4000/api/v1`.
-
-3. **Start the Frontend Console**:
+2. **Start the Frontend Console**:
    ```bash
    npm run dev:frontend
    ```
@@ -36,6 +32,7 @@ Implementation of the architecture defined in [ECOMMERCE_INVENTORY_PLATFORM_TECH
 | `VENDOR_MANAGER` | `manager@apexelectronics.io` | Orders & analytics (no SKU price modifications) |
 | `WAREHOUSE_MANAGER` | `warehouse@apexelectronics.io` | Inventory & shipping scoped to `wh_apex_east` (`EWR-01`) |
 | `VENDOR_OWNER` | `owner@nordichome.io` | Isolated tenant: Nordic Home & Living |
+| `CUSTOMER` | `customer@shopper.io` | Self-service storefront orders & tracking |
 
 ## Verification & Testing
 

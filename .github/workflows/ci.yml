@@ -11,18 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-java@v4
         with:
-          node-version: "22"
-      - name: Install & Test Backend
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build & Test Java Backend
         working-directory: backend
-        run: |
-          npm ci
-          npm run build
-          npm test
-      - name: Dependency Security Audit
-        working-directory: backend
-        run: npm audit --audit-level=high || true
+        run: mvn -B verify
 
   frontend:
     runs-on: ubuntu-latest

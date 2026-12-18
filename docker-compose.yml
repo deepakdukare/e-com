@@ -9,7 +9,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./backend/prisma/rls.sql:/docker-entrypoint-initdb.d/99-rls.sql:ro
+      - ./backend/src/main/resources/db/rls.sql:/docker-entrypoint-initdb.d/99-rls.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -30,15 +30,13 @@ services:
     build:
       context: ./backend
     environment:
-      NODE_ENV: production
-      PORT: 4000
-      DB_DRIVER: sqlite
-      SQLITE_PATH: /app/data/platform.sqlite
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce_platform?schema=public
-      REDIS_URL: redis://redis:6379
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change-this-access-secret-in-prod}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change-this-refresh-secret-in-prod}
-      CORS_ORIGIN: http://localhost:3000
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: 4000
+      DATABASE_URL: jdbc:postgresql://postgres:5432/ecommerce_platform
+      DATABASE_USER: postgres
+      DATABASE_PASSWORD: postgres
+      JWT_SECRET: ${JWT_SECRET:-commerce-core-prod-jwt-secret-key-2026-min-32-chars}
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
     ports:
       - "4000:4000"
     depends_on:

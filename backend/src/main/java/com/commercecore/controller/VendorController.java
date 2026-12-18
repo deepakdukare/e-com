@@ -1,0 +1,208 @@
+package com.commercecore.controller;
+
+import com.commercecore.domain.Category;
+import com.commercecore.domain.Enums.UserRole;
+import com.commercecore.domain.Vendor;
+import com.commercecore.domain.Warehouse;
+import com.commercecore.events.DomainEventBus;
+import com.commercecore.exception.ApiException;
+import com.commercecore.exception.GlobalExceptionHandler;
+import com.commercecore.repository.CategoryRepository;
+import com.commercecore.repository.VendorRepository;
+import com.commercecore.repository.WarehouseRepository;
+import com.commercecore.security.AuthPrincipal;
+import com.commercecore.security.RbacGuard;
+import com.commercecore.security.SecurityFilters;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+
+@RestController
+@RequestMapping("/api/v1")
+public class VendorController {
+
+    private final VendorRepository vendorRepo;
+    private final WarehouseRepository warehouseRepo;
+    private final CategoryRepository categoryRepo;
+    private final RbacGuard rbacGuard;
+    private final DomainEventBus eventBus;
+    private final ObjectMapper objectMapper;
+
+    public VendorController(VendorRepository vendorRepo,
+                            WarehouseRepository warehouseRepo,
+                            CategoryRepository categoryRepo,
+                            RbacGuard rbacGuard,
+                            DomainEventBus eventBus,
+                            ObjectMapper objectMapper) {
+        this.vendorRepo = vendorRepo;
+        this.warehouseRepo = warehouseRepo;
+        this.categoryRepo = categoryRepo;
+        this.rbacGuard = rbacGuard;
+        this.eventBus = eventBus;
+        this.objectMapper = objectMapper;
+    }
+
+    @GetMapping("/categories")
+    public Map<String, Object> listCategories(@AuthenticationPrincipal AuthPrincipal user) {
+        rbacGuard.requireAuthenticated(user);
+        List<Category> flat = (user.isAdmin() || user.isCustomer())
+                ? categoryRepo.findAllByOrderByNameAsc()
+                : categoryRepo.findByTenantIdOrderByNameAsc(user.tenantId());
+
+        Map<String, Map<String, Object>> nodes = new LinkedHashMap<>();
+        for (Category c : flat) {
+            Map<String, Object> node = new LinkedHashMap<>();
+            node.put("id", c.getId());
+            node.put("tenantId", c.getTenantId());
+            node.put("name", c.getName());
+            node.put("slug", c.getSlug());
+            node.put("parentId", c.getParentId());
+            node.put("description", c.getDescription());
+            node.put("children", new ArrayList<Map<String, Object>>());
+            nodes.put(c.getId(), node);
+        }
+
+        List<Map<String, Object>> tree = new ArrayList<>();
+        for (Map<String, Object> node : nodes.values()) {
+            String pid = (String) node.get("parentId");
+            if (pid != null && nodes.containsKey(pid)) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> children = (List<Map<String, Object>>) nodes.get(pid).get("children");
+                children.add(node);
+            } else {
+                tree.add(node);
+            }
+        }
+        return Map.of("data", flat, "tree", tree);
+    }
+
+    @PostMapping("/categories")
+    public ResponseEntity<Category> createCategory(@AuthenticationPrincipal AuthPrincipal user,
+                                                   @RequestBody Map<String, String> body,
+                                                   HttpServletRequest request) {
+        rbacGuard.requireAnyRole(user, UserRole.ADMIN, UserRole.VENDOR_OWNER);
+        String name = body.get("name");
+        String slug = body.get("slug");
+        if (name == null || name.isBlank() || slug == null || slug.isBlank()) {
+            throw ApiException.badRequest("VALIDATION_ERROR", "name and slug are required");
+        }
+        String tenantId = user.tenantId() != null ? user.tenantId() : "platform";
+        if (categoryRepo.findByTenantIdAndSlug(tenantId, slug.trim()).isPresent()) {
+            throw ApiException.conflict("CATEGORY_EXISTS", "Category slug already exists");
+        }
+        Category c = new Category();
+        c.setId("cat_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+        c.setTenantId(tenantId);
+        c.setName(SecurityFilters.sanitizeHtml(name.trim()));
+        c.setSlug(slug.trim().toLowerCase());
+        c.setParentId(body.get("parentId"));
+        c.setDescription(SecurityFilters.sanitizeHtml(body.get("description")));
+        categoryRepo.save(c);
+
+        eventBus.publish("category.created", tenantId, user.vendorId(),
+                Map.of("id", c.getId(), "name", c.getName(), "slug", c.getSlug()),
+                user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(c);
+    }
+
+    @GetMapping("/vendors")
+    public Map<String, Object> listVendors(@AuthenticationPrincipal AuthPrincipal user) {
+        rbacGuard.requireAuthenticated(user);
+        List<Vendor> list;
+        if (user.isAdmin() || user.isCustomer()) {
+            list = vendorRepo.findAll();
+        } else if (user.vendorId() != null) {
+            list = vendorRepo.findById(user.vendorId()).map(List::of).orElse(List.of());
+        } else {
+            list = List.of();
+        }
+        return Map.of("data", list);
+    }
+
+    @PostMapping("/vendors")
+    public ResponseEntity<Vendor> createVendor(@AuthenticationPrincipal AuthPrincipal user,
+                                               @RequestBody Map<String, Object> body,
+                                               HttpServletRequest request) {
+        rbacGuard.requireAnyRole(user, UserRole.ADMIN);
+        String name = body.get("name") != null ? String.valueOf(body.get("name")) : null;
+        String slug = body.get("slug") != null ? String.valueOf(body.get("slug")) : null;
+        String email = body.get("email") != null ? String.valueOf(body.get("email")) : null;
+        if (name == null || name.isBlank() || slug == null || slug.isBlank() || email == null || email.isBlank()) {
+            throw ApiException.badRequest("VALIDATION_ERROR", "name, slug, and email are required");
+        }
+        if (vendorRepo.findBySlug(slug.trim().toLowerCase()).isPresent()) {
+            throw ApiException.conflict("VENDOR_EXISTS", "Vendor slug already exists");
+        }
+        Vendor v = new Vendor();
+        String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        v.setId("vend_" + shortId);
+        v.setTenantId("tenant_" + shortId);
+        v.setName(SecurityFilters.sanitizeHtml(name.trim()));
+        v.setSlug(slug.trim().toLowerCase());
+        v.setEmail(email.trim().toLowerCase());
+        if (body.get("settings") != null) {
+            try {
+                v.setSettings(objectMapper.writeValueAsString(body.get("settings")));
+            } catch (Exception ignored) {
+            }
+        }
+        vendorRepo.save(v);
+
+        eventBus.publish("vendor.created", v.getTenantId(), v.getId(),
+                Map.of("id", v.getId(), "name", v.getName(), "slug", v.getSlug()),
+                user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(v);
+    }
+
+    @GetMapping("/vendors/{id}")
+    public Vendor getVendor(@AuthenticationPrincipal AuthPrincipal user, @PathVariable String id) {
+        rbacGuard.enforceVendorScope(user, id, true);
+        return vendorRepo.findById(id).orElseThrow(() -> ApiException.notFound("Vendor not found"));
+    }
+
+    @GetMapping("/vendors/{id}/warehouses")
+    public Map<String, Object> listWarehouses(@AuthenticationPrincipal AuthPrincipal user, @PathVariable String id) {
+        rbacGuard.enforceVendorScope(user, id, true);
+        return Map.of("data", warehouseRepo.findByVendorIdOrderByCreatedAtAsc(id));
+    }
+
+    @PostMapping("/vendors/{id}/warehouses")
+    public ResponseEntity<Warehouse> createWarehouse(@AuthenticationPrincipal AuthPrincipal user,
+                                                     @PathVariable String id,
+                                                     @RequestBody Map<String, String> body,
+                                                     HttpServletRequest request) {
+        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_WRITE);
+        rbacGuard.enforceVendorScope(user, id, false);
+        Vendor v = vendorRepo.findById(id).orElseThrow(() -> ApiException.notFound("Vendor not found"));
+
+        String name = body.get("name");
+        String code = body.get("code");
+        if (name == null || name.isBlank() || code == null || code.isBlank()) {
+            throw ApiException.badRequest("VALIDATION_ERROR", "Warehouse name and code are required");
+        }
+        if (warehouseRepo.findByVendorIdAndCode(id, code.trim().toUpperCase()).isPresent()) {
+            throw ApiException.conflict("WAREHOUSE_EXISTS", "Warehouse code already exists for vendor");
+        }
+        Warehouse w = new Warehouse();
+        w.setId("wh_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+        w.setTenantId(v.getTenantId());
+        w.setVendorId(v.getId());
+        w.setName(SecurityFilters.sanitizeHtml(name.trim()));
+        w.setCode(code.trim().toUpperCase());
+        w.setLocation(body.get("location") != null ? SecurityFilters.sanitizeHtml(body.get("location")) : "");
+        warehouseRepo.save(w);
+
+        eventBus.publish("warehouse.created", v.getTenantId(), v.getId(),
+                Map.of("id", w.getId(), "code", w.getCode(), "name", w.getName()),
+                user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(w);
+    }
+}

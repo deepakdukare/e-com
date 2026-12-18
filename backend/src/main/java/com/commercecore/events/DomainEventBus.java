@@ -1,0 +1,92 @@
+package com.commercecore.events;
+
+import com.commercecore.domain.AuditLog;
+import com.commercecore.repository.AuditLogRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
+@Component
+public class DomainEventBus {
+
+    public record DomainEvent(
+            String id,
+            String name,
+            String tenantId,
+            String vendorId,
+            Map<String, Object> payload,
+            String occurredAt
+    ) {}
+
+    private final List<DomainEvent> history = new CopyOnWriteArrayList<>();
+    private final List<Consumer<DomainEvent>> listeners = new CopyOnWriteArrayList<>();
+    private final AuditLogRepository auditLogRepository;
+    private final ObjectMapper objectMapper;
+
+    public DomainEventBus(AuditLogRepository auditLogRepository, ObjectMapper objectMapper) {
+        this.auditLogRepository = auditLogRepository;
+        this.objectMapper = objectMapper;
+    }
+
+    public void subscribe(Consumer<DomainEvent> listener) {
+        listeners.add(listener);
+    }
+
+    public DomainEvent publish(String name, String tenantId, String vendorId, Map<String, Object> payload,
+                               String userId, String userEmail, String requestId, String ipAddress) {
+        DomainEvent event = new DomainEvent(
+                "evt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12),
+                name,
+                tenantId != null ? tenantId : "platform",
+                vendorId,
+                payload != null ? payload : Map.of(),
+                Instant.now().toString()
+        );
+        history.add(0, event);
+        if (history.size() > 300) {
+            history.remove(history.size() - 1);
+        }
+
+        // Persist immutable audit trail
+        try {
+            AuditLog audit = new AuditLog();
+            audit.setId("aud_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+            audit.setTenantId(event.tenantId());
+            audit.setVendorId(vendorId);
+            audit.setUserId(userId);
+            audit.setUserEmail(userEmail);
+            audit.setEntityType(name.contains(".") ? name.substring(0, name.indexOf('.')) : "system");
+            Object entityIdObj = event.payload().getOrDefault("id", event.payload().getOrDefault("orderId", event.id()));
+            audit.setEntityId(String.valueOf(entityIdObj));
+            audit.setAction(name);
+            audit.setChanges(objectMapper.writeValueAsString(event.payload()));
+            audit.setIpAddress(ipAddress);
+            audit.setRequestId(requestId);
+            auditLogRepository.save(audit);
+        } catch (Exception ignored) {
+        }
+
+        for (Consumer<DomainEvent> listener : listeners) {
+            try {
+                listener.accept(event);
+            } catch (Exception ignored) {
+            }
+        }
+        return event;
+    }
+
+    public DomainEvent publishSimple(String name, String tenantId, String vendorId, Map<String, Object> payload) {
+        return publish(name, tenantId, vendorId, payload, null, null, null, null);
+    }
+
+    public List<DomainEvent> getRecentEvents(String vendorId, int limit) {
+        return history.stream()
+                .filter(e -> vendorId == null || vendorId.equals(e.vendorId()))
+                .limit(Math.max(1, Math.min(limit, 200)))
+                .toList();
+    }
+}

@@ -82,6 +82,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       FOREIGN KEY (vendor_id) REFERENCES vendors(id)
     );
     CREATE INDEX IF NOT EXISTS idx_users_tenant_role ON users(tenant_id, role);
+    CREATE INDEX IF NOT EXISTS idx_users_vendor ON users(vendor_id);
 
     CREATE TABLE IF NOT EXISTS refresh_tokens (
       id TEXT PRIMARY KEY,
@@ -105,6 +106,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       created_at TEXT NOT NULL,
       UNIQUE(tenant_id, slug)
     );
+    CREATE INDEX IF NOT EXISTS idx_categories_parent ON categories(tenant_id, parent_id);
 
     CREATE TABLE IF NOT EXISTS products (
       id TEXT PRIMARY KEY,
@@ -125,6 +127,7 @@ export function initializeSchema(db: SqliteDatabase): void {
     );
     CREATE INDEX IF NOT EXISTS idx_products_tenant_status_created ON products(tenant_id, status, created_at);
     CREATE INDEX IF NOT EXISTS idx_products_vendor_deleted ON products(vendor_id, deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_products_active_draft ON products(vendor_id, created_at DESC) WHERE deleted_at IS NULL AND status IN ('ACTIVE', 'DRAFT');
 
     CREATE TABLE IF NOT EXISTS product_categories (
       product_id TEXT NOT NULL,
@@ -133,6 +136,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
       FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
     );
+    CREATE INDEX IF NOT EXISTS idx_product_categories_cat ON product_categories(category_id);
 
     CREATE TABLE IF NOT EXISTS skus (
       id TEXT PRIMARY KEY,
@@ -163,6 +167,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       created_at TEXT NOT NULL,
       FOREIGN KEY (sku_id) REFERENCES skus(id) ON DELETE CASCADE
     );
+    CREATE INDEX IF NOT EXISTS idx_price_history_sku ON price_history(sku_id, created_at);
 
     CREATE TABLE IF NOT EXISTS warehouses (
       id TEXT PRIMARY KEY,
@@ -195,6 +200,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
     );
     CREATE INDEX IF NOT EXISTS idx_inv_vendor_state ON inventory_levels(vendor_id, state);
+    CREATE INDEX IF NOT EXISTS idx_inv_wh_qty ON inventory_levels(warehouse_id, quantity);
 
     CREATE TABLE IF NOT EXISTS stock_movements (
       id TEXT PRIMARY KEY,
@@ -215,6 +221,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
     );
     CREATE INDEX IF NOT EXISTS idx_movements_sku_created ON stock_movements(sku_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_movements_warehouse ON stock_movements(warehouse_id);
 
     CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY,
@@ -234,6 +241,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       FOREIGN KEY (vendor_id) REFERENCES vendors(id)
     );
     CREATE INDEX IF NOT EXISTS idx_orders_tenant_status ON orders(tenant_id, status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_orders_vendor_created ON orders(vendor_id, created_at);
 
     CREATE TABLE IF NOT EXISTS order_items (
       id TEXT PRIMARY KEY,
@@ -247,6 +255,8 @@ export function initializeSchema(db: SqliteDatabase): void {
       FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
       FOREIGN KEY (sku_id) REFERENCES skus(id)
     );
+    CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+    CREATE INDEX IF NOT EXISTS idx_order_items_sku ON order_items(sku_id);
 
     CREATE TABLE IF NOT EXISTS shipments (
       id TEXT PRIMARY KEY,
@@ -261,6 +271,7 @@ export function initializeSchema(db: SqliteDatabase): void {
       created_at TEXT NOT NULL,
       FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
     );
+    CREATE INDEX IF NOT EXISTS idx_shipments_order ON shipments(order_id);
 
     CREATE TABLE IF NOT EXISTS audit_logs (
       id TEXT PRIMARY KEY,
@@ -278,6 +289,35 @@ export function initializeSchema(db: SqliteDatabase): void {
     );
     CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity_type, entity_id);
     CREATE INDEX IF NOT EXISTS idx_audit_tenant_created ON audit_logs(tenant_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_audit_vendor_created ON audit_logs(vendor_id, created_at);
+
+    -- Full-text search FTS5 index on product names and descriptions (Section 3.3)
+    CREATE VIRTUAL TABLE IF NOT EXISTS products_fts USING fts5(
+      product_id UNINDEXED,
+      name,
+      description
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_products_fts_insert AFTER INSERT ON products BEGIN
+      INSERT INTO products_fts(product_id, name, description) VALUES (NEW.id, NEW.name, NEW.description);
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_products_fts_update AFTER UPDATE ON products BEGIN
+      DELETE FROM products_fts WHERE product_id = OLD.id;
+      INSERT INTO products_fts(product_id, name, description) VALUES (NEW.id, NEW.name, NEW.description);
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_products_fts_delete AFTER DELETE ON products BEGIN
+      DELETE FROM products_fts WHERE product_id = OLD.id;
+    END;
+
+    CREATE TABLE IF NOT EXISTS archived_records (
+      id TEXT PRIMARY KEY,
+      source_table TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      tenant_id TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      archived_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_archived_source ON archived_records(source_table, archived_at);
   `);
 
   // Safe migration for pre-existing local SQLite databases
@@ -285,4 +325,10 @@ export function initializeSchema(db: SqliteDatabase): void {
   if (!cols.some((c) => c.name === 'expiry_date')) {
     db.exec('ALTER TABLE inventory_levels ADD COLUMN expiry_date TEXT;');
   }
+
+  db.exec(`
+    INSERT INTO products_fts(product_id, name, description)
+    SELECT id, name, description FROM products
+    WHERE id NOT IN (SELECT product_id FROM products_fts);
+  `);
 }

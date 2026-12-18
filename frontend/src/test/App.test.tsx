@@ -8,6 +8,7 @@ import { AuditModule } from '../components/AuditModule';
 import { CatalogModule } from '../components/CatalogModule';
 import { CustomerStorefront } from '../components/CustomerStorefront';
 import { InventoryModule } from '../components/InventoryModule';
+import { Layout } from '../components/Layout';
 import { OrdersModule } from '../components/OrdersModule';
 import authReducer from '../store/authSlice';
 import platformReducer from '../store/platformSlice';
@@ -399,5 +400,40 @@ describe('CommerceCore Frontend Modules', () => {
     );
     await waitFor(() => expect(screen.getByText('ORDER_CREATED')).toBeInTheDocument());
     expect(screen.getByText(/GET \/api\/v1\/health/i)).toBeInTheDocument();
+  });
+
+  it('renders sticky collapsible Layout sidebar with sections and live alert badge', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      if (String(url).includes('/inventory/alerts')) {
+        return mockFetchJson({ data: [{ id: 'a1' }, { id: 'a2' }] });
+      }
+      return mockFetchJson({});
+    });
+
+    const ownerStore = makeTestStore({
+      id: 'u1',
+      tenantId: 'tenant_apex',
+      vendorId: 'vend_apex',
+      email: 'owner@apex.io',
+      name: 'Marcus Chen',
+      role: 'VENDOR_OWNER',
+      assignedWarehouseIds: [],
+      permissions: ['analytics:read', 'products:read', 'inventory:read', 'orders:read', 'audit:read'],
+    });
+
+    render(
+      <Provider store={ownerStore}>
+        <Layout>
+          <div>Workspace Body</div>
+        </Layout>
+      </Provider>
+    );
+
+    expect(screen.getByText('Operations')).toBeInTheDocument();
+    expect(screen.getByText('Governance')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('2')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTitle('Collapse sidebar'));
+    expect(screen.getByTitle('Expand sidebar')).toBeInTheDocument();
   });
 });

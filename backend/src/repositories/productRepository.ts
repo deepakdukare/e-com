@@ -137,13 +137,28 @@ export class ProductRepository {
     options: { limit?: number; status?: ProductStatus } = {}
   ): Product[] {
     const limit = Math.min(Math.max(options.limit || 25, 1), 100);
-    const q = `%${query.trim().toLowerCase()}%`;
-    const clauses = [
-      'p.vendor_id = ?',
-      'p.deleted_at IS NULL',
-      '(lower(p.name) LIKE ? OR lower(p.description) LIKE ? OR lower(p.sku) LIKE ? OR EXISTS (SELECT 1 FROM skus s WHERE s.product_id = p.id AND lower(s.sku_code) LIKE ?))',
-    ];
-    const params: unknown[] = [vendorId, q, q, q, q];
+    const trimmed = query.trim();
+    const tokens = trimmed
+      .split(/\s+/)
+      .map((t) => t.replace(/[^a-zA-Z0-9_-]/g, ''))
+      .filter(Boolean);
+    const ftsQuery = tokens.map((t) => `"${t}"*`).join(' ');
+    const likePattern = `%${trimmed.toLowerCase()}%`;
+
+    const clauses = ['p.vendor_id = ?', 'p.deleted_at IS NULL'];
+    const params: unknown[] = [vendorId];
+
+    if (ftsQuery) {
+      clauses.push(
+        `(p.id IN (SELECT product_id FROM products_fts WHERE products_fts MATCH ?) OR lower(p.sku) LIKE ? OR EXISTS (SELECT 1 FROM skus s WHERE s.product_id = p.id AND lower(s.sku_code) LIKE ?))`
+      );
+      params.push(ftsQuery, likePattern, likePattern);
+    } else {
+      clauses.push(
+        `(lower(p.name) LIKE ? OR lower(p.description) LIKE ? OR lower(p.sku) LIKE ?)`
+      );
+      params.push(likePattern, likePattern, likePattern);
+    }
 
     if (options.status) {
       clauses.push('p.status = ?');

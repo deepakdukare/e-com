@@ -2,11 +2,12 @@ import { getSqliteDb } from './db/sqliteDb';
 import { eventBus } from './events/eventBus';
 import { inventoryRepository } from './repositories/inventoryRepository';
 import { seedIfEmpty } from './seed/seedData';
+import { dataArchivalService } from './services/archivalService';
 import { registerEventSubscribers } from './services/eventSubscribers';
 
 /**
  * Dedicated Async Worker Process (Section 10.3: Worker Pods).
- * Runs asynchronous domain event handlers and periodic stock/expiry alert sweeps.
+ * Runs asynchronous domain event handlers, inventory sweeps, and archival policies.
  */
 async function startWorker() {
   getSqliteDb();
@@ -21,6 +22,14 @@ async function startWorker() {
       console.log(
         `[Worker] Inventory sweep: ${alerts.length} active low-stock/expiry alert(s)`
       );
+    }
+    const archived = dataArchivalService.runRetentionSweep();
+    if (
+      archived.archivedProducts > 0 ||
+      archived.archivedOrders > 0 ||
+      archived.archivedAuditLogs > 0
+    ) {
+      console.log('[Worker] Retention sweep archived:', archived);
     }
   };
 

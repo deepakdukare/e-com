@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { PERMISSIONS } from '../../config/permissions';
 import { eventBus } from '../../events/eventBus';
-import { authenticate, requirePermission } from '../../middleware/auth';
+import { authenticate, requirePermission, requireRoles } from '../../middleware/auth';
 import { auditLogRepository } from '../../repositories/auditLogRepository';
+import { dataArchivalService } from '../../services/archivalService';
 
 const router = Router();
 
@@ -35,6 +36,16 @@ router.get(
       return e.vendorId === req.user!.vendor_id;
     });
     res.json({ data: events });
+  }
+);
+
+router.post(
+  '/archive/run',
+  authenticate,
+  requireRoles('ADMIN'),
+  (_req, res) => {
+    const summary = dataArchivalService.runRetentionSweep();
+    res.json(summary);
   }
 );
 

@@ -11,6 +11,7 @@ import { cache } from '../src/infrastructure/cache';
 import { clearRateLimitBuckets } from '../src/infrastructure/rateLimiter';
 import { realTimeGateway } from '../src/infrastructure/websocket';
 import { seedIfEmpty } from '../src/seed/seedData';
+import { dataArchivalService } from '../src/services/archivalService';
 import { decodeCursor } from '../src/utils/cursor';
 
 const app = createApp();
@@ -478,6 +479,105 @@ describe('Comprehensive Functional & Endpoint Coverage', () => {
     } finally {
       realTimeGateway.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('enforces Section 3.2 database archive policies (2y products, 3y orders/items, 7y audit_logs) and Admin archive endpoint', async () => {
+    const admin = await loginAs('admin@platform.io');
+    const owner = await loginAs('owner@apexelectronics.io');
+
+    // Non-admin cannot run archival endpoint
+    const forbid = await request(app)
+      .post('/api/v1/archive/run')
+      .set('Authorization', `Bearer ${owner.accessToken}`);
+    expect(forbid.status).toBe(403);
+
+    const db = getSqliteDb();
+    const threeYearsAgo = new Date(Date.now() - 366 * 3 * 24 * 60 * 60 * 1000).toISOString();
+    const fourYearsAgo = new Date(Date.now() - 366 * 4 * 24 * 60 * 60 * 1000).toISOString();
+    const eightYearsAgo = new Date(Date.now() - 366 * 8 * 24 * 60 * 60 * 1000).toISOString();
+
+    // Insert aged inactive product (3y ago, > 2y cutoff), completed order (4y ago, > 3y cutoff), and audit log (8y ago, > 7y cutoff)
+    db.prepare(
+      `INSERT INTO products (id, tenant_id, vendor_id, name, description, base_price, sku, status, attributes, version, deleted_at, created_at, updated_at)
+       VALUES ('prod_old_arc', 'tenant_apex', 'vend_apex', 'Old Inactive', '', 10, 'OLD-ARC-1', 'ARCHIVED', '{}', 1, ?, ?, ?)`
+    ).run(threeYearsAgo, threeYearsAgo, threeYearsAgo);
+
+    db.prepare(
+      `INSERT INTO orders (id, tenant_id, vendor_id, customer_id, order_number, customer_name, customer_email, status, total_amount, payment_status, shipping_address, notes, created_at, updated_at)
+       VALUES ('ord_old_arc', 'tenant_apex', 'vend_apex', NULL, 'ORD-OLD-999', 'Old Buyer', 'old@acme.io', 'DELIVERED', 50, 'SETTLED', '{}', NULL, ?, ?)`
+    ).run(fourYearsAgo, fourYearsAgo);
+
+    db.prepare(
+      `INSERT INTO order_items (id, order_id, sku_id, product_name, sku_code, quantity, unit_price, total_price)
+       VALUES ('oi_old_arc', 'ord_old_arc', 'sku_apex_01a', 'Old Item', 'APX-HD-100-BLK', 1, 50, 50)`
+    ).run();
+
+    db.prepare(
+      `INSERT INTO audit_logs (id, tenant_id, vendor_id, user_id, user_email, entity_type, entity_id, action, changes, ip_address, request_id, created_at)
+       VALUES ('aud_old_arc', 'tenant_apex', 'vend_apex', 'usr_admin', 'admin@platform.io', 'System', 'sys', 'OLD_EVENT', '{}', '127.0.0.1', 'req_old', ?)`
+    ).run(eightYearsAgo);
+
+    const summary = dataArchivalService.runRetentionSweep();
+    expect(summary.archivedProducts).toBe(1);
+    expect(summary.archivedOrders).toBe(1);
+    expect(summary.archivedOrderItems).toBe(1);
+    expect(summary.archivedAuditLogs).toBe(1);
+
+    // Vendors and inventory_levels remain intact
+    const vendorsCnt = (db.prepare('SELECT COUNT(*) AS cnt FROM vendors').get() as { cnt: number }).cnt;
+    expect(vendorsCnt).toBeGreaterThanOrEqual(2);
+
+    const apiRun = await request(app)
+      .post('/api/v1/archive/run')
+      .set('Authorization', `Bearer ${admin.accessToken}`);
+    expect(apiRun.status).toBe(200);
+    expect(apiRun.body.archivedOrders).toBe(0);
+  });
+
+  it('verifies Section 3.3 indexing strategy (composite, FTS5 full-text, partial active/draft, and FK indexes)', () => {
+    const db = getSqliteDb();
+    const indexRows = db
+      .prepare("SELECT name FROM sqlite_master WHERE type IN ('index', 'table')")
+      .all() as Array<{ name: string }>;
+    const names = new Set(indexRows.map((r) => r.name));
+
+    // Composite indexes
+    expect(names.has('idx_products_tenant_status_created')).toBe(true);
+    expect(names.has('idx_orders_tenant_status')).toBe(true);
+
+    // Full-text search index (FTS5)
+    expect(names.has('products_fts')).toBe(true);
+    const ftsMatches = db
+      .prepare("SELECT product_id FROM products_fts WHERE products_fts MATCH ?")
+      .all('"Headphones"*');
+    expect(ftsMatches.length).toBeGreaterThanOrEqual(1);
+
+    // Partial index on active/draft records
+    expect(names.has('idx_products_active_draft')).toBe(true);
+    const plan = db
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT * FROM products WHERE vendor_id = 'vend_apex' AND deleted_at IS NULL AND status IN ('ACTIVE', 'DRAFT') ORDER BY created_at DESC"
+      )
+      .all() as Array<{ detail: string }>;
+    expect(plan.some((p) => p.detail.includes('idx_products_active_draft'))).toBe(true);
+
+    // Foreign key indexes
+    for (const fkIdx of [
+      'idx_users_vendor',
+      'idx_refresh_user',
+      'idx_categories_parent',
+      'idx_product_categories_cat',
+      'idx_skus_product',
+      'idx_price_history_sku',
+      'idx_movements_sku_created',
+      'idx_movements_warehouse',
+      'idx_order_items_order',
+      'idx_order_items_sku',
+      'idx_shipments_order',
+      'idx_audit_vendor_created',
+    ]) {
+      expect(names.has(fkIdx)).toBe(true);
     }
   });
 });

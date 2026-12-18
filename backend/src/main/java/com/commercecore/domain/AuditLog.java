@@ -6,6 +6,7 @@ import java.time.Instant;
 @Entity
 @Table(name = "audit_logs", indexes = {
     @Index(name = "idx_audit_entity", columnList = "entity_type,entity_id"),
+    @Index(name = "idx_audit_created_at", columnList = "created_at"),
     @Index(name = "idx_audit_tenant_created", columnList = "tenant_id,created_at"),
     @Index(name = "idx_audit_vendor_created", columnList = "vendor_id,created_at")
 })

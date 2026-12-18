@@ -10,6 +10,7 @@ import java.util.List;
 @Entity
 @Table(name = "orders", indexes = {
     @Index(name = "idx_orders_tenant_status", columnList = "tenant_id,status,created_at"),
+    @Index(name = "idx_orders_vendor_id", columnList = "vendor_id"),
     @Index(name = "idx_orders_vendor_created", columnList = "vendor_id,created_at")
 })
 public class Order {

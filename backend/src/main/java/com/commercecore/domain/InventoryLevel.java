@@ -9,6 +9,10 @@ import java.time.Instant;
     @UniqueConstraint(name = "uk_inv_sku_wh", columnNames = {"sku_id", "warehouse_id"})
 }, indexes = {
     @Index(name = "idx_inv_tenant_wh_qty", columnList = "tenant_id,warehouse_id,quantity"),
+    @Index(name = "idx_inv_sku_id", columnList = "sku_id"),
+    @Index(name = "idx_inv_warehouse_id", columnList = "warehouse_id"),
+    @Index(name = "idx_inv_vendor_id", columnList = "vendor_id"),
+    @Index(name = "idx_inv_quantity", columnList = "quantity"),
     @Index(name = "idx_inv_vendor_state", columnList = "vendor_id,state"),
     @Index(name = "idx_inv_wh_qty", columnList = "warehouse_id,quantity")
 })

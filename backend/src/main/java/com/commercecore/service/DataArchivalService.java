@@ -3,6 +3,7 @@ package com.commercecore.service;
 import com.commercecore.domain.ArchivedRecord;
 import com.commercecore.domain.AuditLog;
 import com.commercecore.domain.Order;
+import com.commercecore.domain.OrderItem;
 import com.commercecore.domain.Product;
 import com.commercecore.events.DomainEventBus;
 import com.commercecore.repository.ArchivedRecordRepository;
@@ -61,7 +62,14 @@ public class DataArchivalService {
 
         List<Order> archivableOrders = orderRepo.findArchivableOrders(orderCutoff);
         int archivedOrdersCount = 0;
+        int archivedOrderItemsCount = 0;
         for (Order o : archivableOrders) {
+            for (OrderItem oi : o.getItems()) {
+                saveArchive("order_items", oi.getId(), o.getTenantId(), Map.of(
+                        "id", oi.getId(), "orderId", o.getId(), "skuId", oi.getSkuId(),
+                        "quantity", oi.getQuantity(), "totalPrice", oi.getTotalPrice()));
+                archivedOrderItemsCount++;
+            }
             saveArchive("orders", o.getId(), o.getTenantId(), Map.of("id", o.getId(), "orderNumber", o.getOrderNumber(), "totalAmount", o.getTotalAmount()));
             orderRepo.delete(o);
             archivedOrdersCount++;
@@ -79,10 +87,14 @@ public class DataArchivalService {
                 "executedAt", now.toString(),
                 "archivedProducts", archivedProductsCount,
                 "archivedOrders", archivedOrdersCount,
+                "archivedOrderItems", archivedOrderItemsCount,
                 "archivedAuditLogs", archivedAuditsCount,
                 "policies", Map.of(
+                        "vendors", "Never",
                         "products", "After 2 years inactive",
+                        "inventory_levels", "None",
                         "orders", "After 3 years completed",
+                        "order_items", "After 3 years",
                         "audit_logs", "After 7 years"
                 )
         );

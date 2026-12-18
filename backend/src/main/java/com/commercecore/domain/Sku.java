@@ -9,6 +9,7 @@ import java.time.Instant;
     @UniqueConstraint(name = "uk_sku_vendor_code", columnNames = {"vendor_id", "sku_code"})
 }, indexes = {
     @Index(name = "idx_skus_product", columnList = "product_id"),
+    @Index(name = "idx_skus_vendor", columnList = "vendor_id"),
     @Index(name = "idx_skus_tenant", columnList = "tenant_id")
 })
 public class Sku {

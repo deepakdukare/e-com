@@ -1,7 +1,10 @@
 package com.commercecore;
 
 import com.commercecore.domain.Order;
+import com.commercecore.domain.OrderItem;
 import com.commercecore.domain.Product;
+import com.commercecore.repository.ArchivedRecordRepository;
+import com.commercecore.repository.AuditLogRepository;
 import com.commercecore.repository.OrderRepository;
 import com.commercecore.repository.ProductRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -13,6 +16,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -53,6 +57,15 @@ class EcommercePlatformIntegrationTest {
 
     @Autowired
     private ProductRepository productRepository;
+
+    @Autowired
+    private AuditLogRepository auditLogRepository;
+
+    @Autowired
+    private ArchivedRecordRepository archivedRecordRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private record AuthTokens(String accessToken, String refreshToken, String csrfToken) {}
 
@@ -357,5 +370,85 @@ class EcommercePlatformIntegrationTest {
         } finally {
             session.close();
         }
+    }
+
+    @Test
+    void section3DomainSchemaIndexesAndArchivalPoliciesVerified() throws Exception {
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+
+        // 1. Verify Section 3.2 & 3.3 DDL indexes exist in live schema
+        List<String> indexNames = jdbcTemplate.queryForList(
+                "SELECT LOWER(INDEX_NAME) FROM INFORMATION_SCHEMA.INDEXES WHERE LOWER(TABLE_SCHEMA) = 'public'",
+                String.class);
+        for (String expectedIdx : List.of(
+                "idx_vendors_uuid",
+                "idx_products_tenant_status_created",
+                "idx_products_vendor_id",
+                "idx_products_sku",
+                "idx_skus_product",
+                "idx_skus_vendor",
+                "idx_inv_sku_id",
+                "idx_inv_warehouse_id",
+                "idx_inv_vendor_id",
+                "idx_inv_quantity",
+                "idx_orders_tenant_status",
+                "idx_orders_vendor_id",
+                "idx_order_items_order",
+                "idx_order_items_sku",
+                "idx_audit_entity",
+                "idx_audit_created_at"
+        )) {
+            assertTrue(indexNames.contains(expectedIdx), "Missing expected index: " + expectedIdx + " in " + indexNames);
+        }
+
+        // 2. Verify Section 3.2 Archive Policies: orders + order_items (3y) & audit_logs (7y)
+        Order oldOrder = new Order();
+        oldOrder.setId("ord_arch_3y");
+        oldOrder.setTenantId("tenant_apex");
+        oldOrder.setVendorId("vend_apex");
+        oldOrder.setOrderNumber("ORD-ARCH-3Y-001");
+        oldOrder.setCustomerName("Legacy Customer");
+        oldOrder.setCustomerEmail("legacy@example.com");
+        oldOrder.setStatus(com.commercecore.domain.Enums.OrderStatus.DELIVERED);
+        oldOrder.setTotalAmount(new java.math.BigDecimal("199.00"));
+        oldOrder.setPaymentStatus("SETTLED");
+        oldOrder.setUpdatedAt(Instant.now().minus(1200, ChronoUnit.DAYS));
+
+        OrderItem oldItem = new OrderItem();
+        oldItem.setId("oi_arch_3y");
+        oldItem.setOrder(oldOrder);
+        oldItem.setSkuId("sku_apex_01a");
+        oldItem.setProductName("AeroPro ANC Headphones");
+        oldItem.setSkuCode("APX-AUD-100-BLK");
+        oldItem.setQuantity(1);
+        oldItem.setUnitPrice(new java.math.BigDecimal("199.00"));
+        oldItem.setTotalPrice(new java.math.BigDecimal("199.00"));
+        oldOrder.setItems(List.of(oldItem));
+        orderRepository.save(oldOrder);
+
+        com.commercecore.domain.AuditLog oldAudit = new com.commercecore.domain.AuditLog();
+        oldAudit.setId("aud_arch_7y");
+        oldAudit.setTenantId("tenant_apex");
+        oldAudit.setVendorId("vend_apex");
+        oldAudit.setEntityType("order");
+        oldAudit.setEntityId("ord_arch_3y");
+        oldAudit.setAction("order.delivered");
+        oldAudit.setCreatedAt(Instant.now().minus(2600, ChronoUnit.DAYS));
+        auditLogRepository.save(oldAudit);
+
+        mockMvc.perform(post("/api/v1/archive/run")
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.archivedOrders").value(greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.archivedOrderItems").value(greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.archivedAuditLogs").value(greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.policies.vendors").value("Never"))
+                .andExpect(jsonPath("$.policies.products").value("After 2 years inactive"))
+                .andExpect(jsonPath("$.policies.inventory_levels").value("None"))
+                .andExpect(jsonPath("$.policies.orders").value("After 3 years completed"))
+                .andExpect(jsonPath("$.policies.order_items").value("After 3 years"))
+                .andExpect(jsonPath("$.policies.audit_logs").value("After 7 years"));
+
+        assertTrue(archivedRecordRepository.count() >= 3);
     }
 }

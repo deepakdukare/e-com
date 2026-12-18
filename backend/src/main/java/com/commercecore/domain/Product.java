@@ -12,6 +12,8 @@ import java.util.List;
     @UniqueConstraint(name = "uk_product_vendor_sku", columnNames = {"vendor_id", "sku"})
 }, indexes = {
     @Index(name = "idx_products_tenant_status_created", columnList = "tenant_id,status,created_at"),
+    @Index(name = "idx_products_vendor_id", columnList = "vendor_id"),
+    @Index(name = "idx_products_sku", columnList = "sku"),
     @Index(name = "idx_products_vendor_deleted", columnList = "vendor_id,deleted_at")
 })
 public class Product {

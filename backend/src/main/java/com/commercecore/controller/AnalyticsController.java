@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/analytics")
+@RequestMapping({"/api/v1/analytics", "/api/v2/analytics"})
 public class AnalyticsController {
 
     private final AnalyticsService analyticsService;

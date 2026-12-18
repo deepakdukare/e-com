@@ -16,7 +16,7 @@ import java.math.BigDecimal;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/vendors/{id}")
+@RequestMapping({"/api/v1/vendors/{id}", "/api/v2/vendors/{id}"})
 public class ProductController {
 
     private final ProductService productService;

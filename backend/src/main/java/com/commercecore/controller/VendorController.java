@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
 @RestController
-@RequestMapping("/api/v1")
+@RequestMapping({"/api/v1", "/api/v2"})
 public class VendorController {
 
     private final VendorRepository vendorRepo;

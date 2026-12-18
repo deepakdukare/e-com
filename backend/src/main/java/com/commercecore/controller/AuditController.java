@@ -1,5 +1,6 @@
 package com.commercecore.controller;
 
+import com.commercecore.domain.AuditLog;
 import com.commercecore.domain.Enums.UserRole;
 import com.commercecore.events.DomainEventBus;
 import com.commercecore.infrastructure.CacheService;
@@ -10,12 +11,15 @@ import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.JwtKeyRing;
 import com.commercecore.security.RbacGuard;
 import com.commercecore.service.DataArchivalService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -29,6 +33,7 @@ public class AuditController {
     private final MetricsRegistry metricsRegistry;
     private final DataArchivalService archivalService;
     private final RbacGuard rbacGuard;
+    private final ObjectMapper objectMapper;
 
     public AuditController(AuditLogRepository auditLogRepo,
                            DomainEventBus eventBus,
@@ -37,7 +42,8 @@ public class AuditController {
                            JwtKeyRing jwtKeyRing,
                            MetricsRegistry metricsRegistry,
                            DataArchivalService archivalService,
-                           RbacGuard rbacGuard) {
+                           RbacGuard rbacGuard,
+                           ObjectMapper objectMapper) {
         this.auditLogRepo = auditLogRepo;
         this.eventBus = eventBus;
         this.cacheService = cacheService;
@@ -46,13 +52,15 @@ public class AuditController {
         this.metricsRegistry = metricsRegistry;
         this.archivalService = archivalService;
         this.rbacGuard = rbacGuard;
+        this.objectMapper = objectMapper;
     }
 
-    @GetMapping("/api/v1/health")
+    @GetMapping({"/api/v1/health", "/api/v2/health"})
     public Map<String, Object> health() {
         return Map.of(
                 "status", "ok",
                 "service", "commerce-core-java-api",
+                "versions", List.of("v1", "v2"),
                 "timestamp", Instant.now().toString(),
                 "cacheMode", cacheService.getMode(),
                 "wsClients", webSocketGateway.getConnectedClientCount(),
@@ -60,7 +68,7 @@ public class AuditController {
         );
     }
 
-    @GetMapping("/api/v1/audit-logs")
+    @GetMapping({"/api/v1/audit-logs", "/api/v2/audit-logs"})
     public Map<String, Object> auditLogs(@AuthenticationPrincipal AuthPrincipal user,
                                          @RequestParam(required = false) String vendorId,
                                          @RequestParam(required = false) String entityType,
@@ -70,10 +78,39 @@ public class AuditController {
                 ? (vendorId == null || vendorId.isBlank() ? null : vendorId)
                 : user.vendorId();
         String et = (entityType == null || entityType.isBlank()) ? null : entityType;
-        return Map.of("data", auditLogRepo.filterLogs(effectiveVendor, et, PageRequest.of(0, Math.max(1, Math.min(limit, 200)))));
+        List<Map<String, Object>> logs = auditLogRepo
+                .filterLogs(effectiveVendor, et, PageRequest.of(0, Math.max(1, Math.min(limit, 200))))
+                .stream()
+                .map(this::toAuditDto)
+                .toList();
+        return Map.of("data", logs);
     }
 
-    @GetMapping("/api/v1/events")
+    private Map<String, Object> toAuditDto(AuditLog a) {
+        Object parsedChanges = Map.of();
+        try {
+            if (a.getChanges() != null && !a.getChanges().isBlank()) {
+                parsedChanges = objectMapper.readValue(a.getChanges(), Object.class);
+            }
+        } catch (Exception ignored) {
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", a.getId());
+        m.put("tenantId", a.getTenantId());
+        m.put("vendorId", a.getVendorId());
+        m.put("userId", a.getUserId());
+        m.put("userEmail", a.getUserEmail());
+        m.put("entityType", a.getEntityType());
+        m.put("entityId", a.getEntityId());
+        m.put("action", a.getAction());
+        m.put("changes", parsedChanges);
+        m.put("ipAddress", a.getIpAddress());
+        m.put("requestId", a.getRequestId());
+        m.put("createdAt", a.getCreatedAt().toString());
+        return m;
+    }
+
+    @GetMapping({"/api/v1/events", "/api/v2/events"})
     public Map<String, Object> recentEvents(@AuthenticationPrincipal AuthPrincipal user,
                                             @RequestParam(required = false) String vendorId,
                                             @RequestParam(defaultValue = "50") int limit) {
@@ -84,13 +121,13 @@ public class AuditController {
         return Map.of("data", eventBus.getRecentEvents(effectiveVendor, limit));
     }
 
-    @PostMapping("/api/v1/archive/run")
+    @PostMapping({"/api/v1/archive/run", "/api/v2/archive/run"})
     public Map<String, Object> runArchival(@AuthenticationPrincipal AuthPrincipal user) {
         rbacGuard.requireAnyRole(user, UserRole.ADMIN);
         return archivalService.runArchivalPass();
     }
 
-    @GetMapping("/api/v1/metrics/summary")
+    @GetMapping({"/api/v1/metrics/summary", "/api/v2/metrics/summary"})
     public Map<String, Object> metricsSummary(@AuthenticationPrincipal AuthPrincipal user) {
         rbacGuard.requireAuthenticated(user);
         return metricsRegistry.getSummary();

@@ -12,9 +12,12 @@ import java.util.concurrent.atomic.DoubleAdder;
 public class MetricsRegistry {
 
     private final MeterRegistry meterRegistry;
+    private final long startedAtMs = System.currentTimeMillis();
     private final AtomicLong totalRequests = new AtomicLong(0);
     private final AtomicLong errorRequests = new AtomicLong(0);
     private final ConcurrentHashMap<String, AtomicLong> routeCounts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, AtomicLong> routeErrorCounts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, List<Double>> routeLatencies = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, DoubleAdder> routeLatencySum = new ConcurrentHashMap<>();
     private final List<Double> recentLatencies = Collections.synchronizedList(new ArrayList<>());
 
@@ -28,8 +31,17 @@ public class MetricsRegistry {
             errorRequests.incrementAndGet();
         }
         String normalizedPath = normalize(path);
-        String key = method + " " + normalizedPath + " " + status;
-        routeCounts.computeIfAbsent(key, k -> new AtomicLong(0)).incrementAndGet();
+        String statusKey = method + " " + normalizedPath + " " + status;
+        String routeKey = method + " " + normalizedPath;
+        routeCounts.computeIfAbsent(statusKey, k -> new AtomicLong(0)).incrementAndGet();
+        if (status >= 400) {
+            routeErrorCounts.computeIfAbsent(routeKey, k -> new AtomicLong(0)).incrementAndGet();
+        }
+        List<Double> rLat = routeLatencies.computeIfAbsent(routeKey, k -> Collections.synchronizedList(new ArrayList<>()));
+        synchronized (rLat) {
+            rLat.add(durationMs);
+            if (rLat.size() > 200) rLat.remove(0);
+        }
         routeLatencySum.computeIfAbsent(normalizedPath, k -> new DoubleAdder()).add(durationMs);
         synchronized (recentLatencies) {
             recentLatencies.add(durationMs);
@@ -59,20 +71,51 @@ public class MetricsRegistry {
         long errors = errorRequests.get();
         double errRate = total > 0 ? Math.round((errors * 10000.0) / total) / 100.0 : 0.0;
 
+        long uptimeSec = Math.max(1L, (System.currentTimeMillis() - startedAtMs) / 1000L);
+        long memMb = Math.round((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024.0 * 1024.0));
+
+        List<Map<String, Object>> routes = routeLatencies.entrySet().stream()
+                .map(e -> {
+                    List<Double> rSnap;
+                    synchronized (e.getValue()) {
+                        rSnap = new ArrayList<>(e.getValue());
+                    }
+                    Collections.sort(rSnap);
+                    long rCount = routeCounts.entrySet().stream()
+                            .filter(rc -> rc.getKey().startsWith(e.getKey() + " "))
+                            .mapToLong(rc -> rc.getValue().get())
+                            .sum();
+                    long rErr = routeErrorCounts.getOrDefault(e.getKey(), new AtomicLong(0)).get();
+                    Map<String, Object> rm = new LinkedHashMap<>();
+                    rm.put("route", e.getKey());
+                    rm.put("count", rCount);
+                    rm.put("errors", rErr);
+                    rm.put("p50Ms", round2(percentile(rSnap, 0.50)));
+                    rm.put("p95Ms", round2(percentile(rSnap, 0.95)));
+                    rm.put("p99Ms", round2(percentile(rSnap, 0.99)));
+                    return rm;
+                })
+                .sorted((a, b) -> Long.compare((Long) b.get("count"), (Long) a.get("count")))
+                .limit(15)
+                .toList();
+
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("totalRequests", total);
         res.put("errorRequests", errors);
         res.put("errorRatePercent", errRate);
+        res.put("uptimeSeconds", uptimeSec);
+        res.put("memoryMb", memMb);
+        res.put("businessCounters", Map.of(
+                "totalRequests", total,
+                "errorRequests", errors
+        ));
         res.put("latencyMs", Map.of(
                 "p50", round2(p50),
                 "p95", round2(p95),
                 "p99", round2(p99)
         ));
-        res.put("topRoutes", routeCounts.entrySet().stream()
-                .sorted((a, b) -> Long.compare(b.getValue().get(), a.getValue().get()))
-                .limit(10)
-                .map(e -> Map.of("route", e.getKey(), "count", e.getValue().get()))
-                .toList());
+        res.put("routes", routes);
+        res.put("topRoutes", routes);
         return res;
     }
 

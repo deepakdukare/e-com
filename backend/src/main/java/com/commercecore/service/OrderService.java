@@ -220,7 +220,7 @@ public class OrderService {
 
         if (nextStatus == OrderStatus.PROCESSING) {
             for (OrderItem item : order.getItems()) {
-                String wh = findReservedWarehouse(item.getSkuId());
+                String wh = findReservedWarehouse(item.getSkuId(), item.getQuantity());
                 if (wh != null) {
                     inventoryService.fulfillReservation(item.getSkuId(), wh, item.getQuantity(), order.getId(), user.email());
                 }
@@ -283,7 +283,7 @@ public class OrderService {
             throw ApiException.badRequest("INVALID_STATUS_TRANSITION", "Self-cancellation is only allowed on PENDING orders");
         }
         for (OrderItem item : order.getItems()) {
-            String wh = findReservedWarehouse(item.getSkuId());
+            String wh = findReservedWarehouse(item.getSkuId(), item.getQuantity());
             if (wh != null) {
                 inventoryService.releaseReservation(item.getSkuId(), wh, item.getQuantity(), order.getId(), user.email());
             }
@@ -409,6 +409,12 @@ public class OrderService {
         m.put("updatedAt", o.getUpdatedAt().toString());
         m.put("items", o.getItems().stream().map(this::toOrderItemDto).toList());
         m.put("shipments", o.getShipments().stream().map(this::toShipmentDto).toList());
+        m.put("_links", Map.of(
+                "self", Map.of("href", "/api/v1/vendors/" + o.getVendorId() + "/orders/" + o.getId()),
+                "vendor", Map.of("href", "/api/v1/vendors/" + o.getVendorId()),
+                "status", Map.of("href", "/api/v1/vendors/" + o.getVendorId() + "/orders/" + o.getId() + "/status"),
+                "shipment", Map.of("href", "/api/v1/vendors/" + o.getVendorId() + "/orders/" + o.getId() + "/shipment")
+        ));
         return m;
     }
 
@@ -438,8 +444,8 @@ public class OrderService {
         return m;
     }
 
-    private String findReservedWarehouse(String skuId) {
-        return inventoryService.findWarehouseWithStock(skuId, 0);
+    private String findReservedWarehouse(String skuId, int quantity) {
+        return inventoryService.findWarehouseWithReservedStock(skuId, quantity);
     }
 
     private OrderStatus parseOrderStatus(String s) {

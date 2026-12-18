@@ -421,6 +421,7 @@ public class ProductService {
         m.put("categories", p.getCategories().stream().map(c -> Map.of(
                 "id", c.getId(), "name", c.getName(), "slug", c.getSlug()
         )).toList());
+        m.put("categoryIds", p.getCategories().stream().map(Category::getId).toList());
         m.put("skus", skus.stream().map(this::toSkuDto).toList());
         m.put("_links", Map.of(
                 "self", Map.of("href", "/api/v1/vendors/" + p.getVendorId() + "/products/" + p.getId()),
@@ -442,6 +443,7 @@ public class ProductService {
         m.put("price", s.getPrice());
         m.put("costPrice", s.getCostPrice());
         m.put("active", s.isActive());
+        m.put("isActive", s.isActive());
         m.put("createdAt", s.getCreatedAt().toString());
         return m;
     }
@@ -473,7 +475,10 @@ public class ProductService {
             String json = new String(Base64.getDecoder().decode(cursor), StandardCharsets.UTF_8);
             Map<String, Object> map = objectMapper.readValue(json, new TypeReference<>() {});
             String id = String.valueOf(map.get("id"));
-            Instant ts = Instant.parse(String.valueOf(map.get("created_at")));
+            String rawTs = String.valueOf(map.get("created_at"));
+            Instant ts = rawTs.length() == 10
+                    ? java.time.LocalDate.parse(rawTs).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
+                    : Instant.parse(rawTs);
             return new CursorToken(id, ts);
         } catch (Exception e) {
             throw ApiException.badRequest("INVALID_CURSOR", "Malformed pagination cursor");

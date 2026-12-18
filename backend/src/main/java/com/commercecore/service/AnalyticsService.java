@@ -140,18 +140,27 @@ public class AnalyticsService {
             byState.merge(l.getState().name(), 1L, Long::sum);
         }
 
-        return Map.of(
-                "totalSkuLocations", levels.size(),
-                "totalUnits", totalUnits,
-                "reservedUnits", reservedUnits,
-                "availableUnits", Math.max(0, totalUnits - reservedUnits),
-                "lowStockCount", lowStock,
-                "outOfStockCount", outOfStock,
-                "expiringSoonCount", expiringSoon,
-                "turnoverRate", turnoverRate,
-                "shrinkageRate", 0.4,
-                "byState", byState
-        );
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> turnoverItems = (List<Map<String, Object>>) getInventoryTurnover(user, vendorIdParam).get("items");
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("totalSkuLocations", levels.size());
+        res.put("totalUnits", totalUnits);
+        res.put("totalOnHand", totalUnits);
+        res.put("reservedUnits", reservedUnits);
+        res.put("totalReserved", reservedUnits);
+        res.put("availableUnits", Math.max(0, totalUnits - reservedUnits));
+        res.put("lowStockCount", lowStock);
+        res.put("lowStockSkus", lowStock);
+        res.put("outOfStockCount", outOfStock);
+        res.put("outOfStockSkus", outOfStock);
+        res.put("expiringSoonCount", expiringSoon);
+        res.put("turnoverRate", turnoverRate);
+        res.put("averageTurnover", turnoverRate);
+        res.put("shrinkageRate", 0.4);
+        res.put("byState", byState);
+        res.put("turnoverItems", turnoverItems);
+        return res;
     }
 
     public Map<String, Object> getInventoryTurnover(AuthPrincipal user, String vendorIdParam) {
@@ -160,6 +169,9 @@ public class AnalyticsService {
         List<StockMovement> movements = vendorId != null ? movementRepo.findByVendorId(vendorId) : movementRepo.findAll();
         Map<String, Sku> skuMap = new HashMap<>();
         (vendorId != null ? skuRepo.findByVendorId(vendorId) : skuRepo.findAll()).forEach(s -> skuMap.put(s.getId(), s));
+        Map<String, Product> prodMap = new HashMap<>();
+        productRepo.findAllById(skuMap.values().stream().map(Sku::getProductId).distinct().toList())
+                .forEach(p -> prodMap.put(p.getId(), p));
 
         Map<String, Integer> outboundBySku = new HashMap<>();
         for (StockMovement m : movements) {
@@ -168,22 +180,29 @@ public class AnalyticsService {
             }
         }
         Map<String, Integer> stockBySku = new HashMap<>();
+        Map<String, Integer> reservedBySku = new HashMap<>();
         for (InventoryLevel l : levels) {
             stockBySku.merge(l.getSkuId(), l.getQuantity(), Integer::sum);
+            reservedBySku.merge(l.getSkuId(), l.getReservedQuantity(), Integer::sum);
         }
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (Sku s : skuMap.values()) {
             int onHand = stockBySku.getOrDefault(s.getId(), 0);
+            int reserved = reservedBySku.getOrDefault(s.getId(), 0);
             int sold = outboundBySku.getOrDefault(s.getId(), 0);
             double ratio = onHand > 0 ? round2((double) sold / onHand) : 0.0;
-            items.add(Map.of(
-                    "skuId", s.getId(),
-                    "skuCode", s.getSkuCode(),
-                    "onHand", onHand,
-                    "unitsMovedOutbound", sold,
-                    "turnoverRatio", ratio
-            ));
+            Product prod = prodMap.get(s.getProductId());
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("skuId", s.getId());
+            item.put("skuCode", s.getSkuCode());
+            item.put("productName", prod != null ? prod.getName() : s.getSkuCode());
+            item.put("onHand", onHand);
+            item.put("reserved", reserved);
+            item.put("soldQty", sold);
+            item.put("unitsMovedOutbound", sold);
+            item.put("turnoverRatio", ratio);
+            items.add(item);
         }
         return Map.of("items", items);
     }
@@ -195,20 +214,24 @@ public class AnalyticsService {
         long shipped = orders.stream().filter(o -> o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.DELIVERED).count();
         long returned = orders.stream().filter(o -> o.getStatus() == OrderStatus.RETURNED).count();
         long cancelled = orders.stream().filter(o -> o.getStatus() == OrderStatus.CANCELLED).count();
+        long failed = orders.stream().filter(o -> o.getStatus() == OrderStatus.FAILED).count();
 
         double fulfillmentRate = !orders.isEmpty() ? round2((shipped * 100.0) / orders.size()) : 0.0;
         double returnRate = shipped > 0 ? round2((returned * 100.0) / shipped) : 0.0;
+        double cancellationRate = !orders.isEmpty() ? round2((cancelled * 100.0) / orders.size()) : 0.0;
 
-        return Map.of(
-                "totalOrders", orders.size(),
-                "deliveredCount", delivered,
-                "shippedOrDeliveredCount", shipped,
-                "returnedCount", returned,
-                "cancelledCount", cancelled,
-                "fulfillmentRate", fulfillmentRate,
-                "returnRate", returnRate,
-                "avgDeliveryHours", 34.5
-        );
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("totalOrders", orders.size());
+        res.put("deliveredCount", delivered);
+        res.put("shippedOrDeliveredCount", shipped);
+        res.put("returnedCount", returned);
+        res.put("cancelledCount", cancelled);
+        res.put("failureCount", failed);
+        res.put("fulfillmentRate", fulfillmentRate);
+        res.put("returnRate", returnRate);
+        res.put("cancellationRate", cancellationRate);
+        res.put("avgDeliveryHours", 34.5);
+        return res;
     }
 
     public Map<String, Object> getTopSellers(AuthPrincipal user, String vendorIdParam) {
@@ -239,15 +262,16 @@ public class AnalyticsService {
                     double marginPct = s.revenue.compareTo(BigDecimal.ZERO) > 0
                             ? round2(margin.doubleValue() * 100.0 / s.revenue.doubleValue())
                             : 0.0;
-                    return Map.<String, Object>of(
-                            "skuId", s.skuId,
-                            "skuCode", s.skuCode,
-                            "productName", s.productName,
-                            "unitsSold", s.units,
-                            "revenue", s.revenue,
-                            "margin", margin,
-                            "marginPercent", marginPct
-                    );
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("skuId", s.skuId);
+                    row.put("skuCode", s.skuCode);
+                    row.put("productName", s.productName);
+                    row.put("unitsSold", s.units);
+                    row.put("revenue", s.revenue);
+                    row.put("margin", margin);
+                    row.put("grossMargin", margin);
+                    row.put("marginPercent", marginPct);
+                    return row;
                 })
                 .toList();
 
@@ -260,6 +284,8 @@ public class AnalyticsService {
         List<Product> products = vendorId != null
                 ? productRepo.findFirstPage(vendorId, null, org.springframework.data.domain.PageRequest.of(0, 500))
                 : productRepo.findAll();
+        Map<String, Product> prodMap = new HashMap<>();
+        products.forEach(p -> prodMap.put(p.getId(), p));
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> sellers = (List<Map<String, Object>>) top.get("data");
@@ -268,11 +294,26 @@ public class AnalyticsService {
             soldSkuIds.add(String.valueOf(row.get("skuId")));
         }
 
+        List<InventoryLevel> levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();
+        Map<String, Integer> stockBySku = new HashMap<>();
+        for (InventoryLevel l : levels) {
+            stockBySku.merge(l.getSkuId(), l.getQuantity(), Integer::sum);
+        }
+
         List<Sku> skus = vendorId != null ? skuRepo.findByVendorId(vendorId) : skuRepo.findAll();
         List<Map<String, Object>> deadStock = skus.stream()
                 .filter(s -> !soldSkuIds.contains(s.getId()))
                 .limit(20)
-                .map(s -> Map.<String, Object>of("skuId", s.getId(), "skuCode", s.getSkuCode(), "price", s.getPrice()))
+                .map(s -> {
+                    Product p = prodMap.get(s.getProductId());
+                    Map<String, Object> d = new LinkedHashMap<>();
+                    d.put("skuId", s.getId());
+                    d.put("skuCode", s.getSkuCode());
+                    d.put("productName", p != null ? p.getName() : s.getSkuCode());
+                    d.put("onHand", stockBySku.getOrDefault(s.getId(), 0));
+                    d.put("price", s.getPrice());
+                    return d;
+                })
                 .toList();
 
         return Map.of(
@@ -307,19 +348,21 @@ public class AnalyticsService {
                 .map(c -> Map.<String, Object>of(
                         "name", c.name,
                         "email", c.email,
+                        "orders", c.orders,
                         "orderCount", c.orders,
                         "ltv", c.totalSpent
                 ))
                 .toList();
 
-        return Map.of(
-                "uniqueCustomers", byEmail.size(),
-                "repeatCustomers", repeatCustomers,
-                "retentionRate", retentionRate,
-                "averageLtv", avgLtv,
-                "acquisitionCostEstimate", 28.50,
-                "topCustomers", customers
-        );
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("uniqueCustomers", byEmail.size());
+        res.put("repeatCustomers", repeatCustomers);
+        res.put("retentionRate", retentionRate);
+        res.put("averageLtv", avgLtv);
+        res.put("estimatedCac", 28.50);
+        res.put("acquisitionCostEstimate", 28.50);
+        res.put("topCustomers", customers);
+        return res;
     }
 
     public Map<String, Object> getFinancialReports(AuthPrincipal user, String vendorIdParam) {
@@ -344,15 +387,19 @@ public class AnalyticsService {
         double grossMarginPct = grossRevenue.compareTo(BigDecimal.ZERO) > 0
                 ? round2(grossProfit.doubleValue() * 100.0 / grossRevenue.doubleValue())
                 : 0.0;
-        BigDecimal forecastNext30Days = grossRevenue.multiply(new BigDecimal("1.12")).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal forecastRev = grossRevenue.multiply(new BigDecimal("1.12")).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal forecastProfit = grossProfit.multiply(new BigDecimal("1.12")).setScale(2, RoundingMode.HALF_UP);
 
-        return Map.of(
-                "grossRevenue", grossRevenue,
-                "cogs", cogs,
-                "grossProfit", grossProfit,
-                "grossMarginPercent", grossMarginPct,
-                "forecastNext30Days", forecastNext30Days
-        );
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("grossRevenue", grossRevenue);
+        res.put("cogs", cogs);
+        res.put("grossProfit", grossProfit);
+        res.put("grossMarginPercent", grossMarginPct);
+        res.put("grossMarginPct", grossMarginPct);
+        res.put("forecastNext30Days", forecastRev);
+        res.put("projected30DayRevenue", forecastRev);
+        res.put("projected30DayProfit", forecastProfit);
+        return res;
     }
 
     public Map<String, Object> getCustomReport(AuthPrincipal user, String vendorIdParam, String fromStr, String toStr) {

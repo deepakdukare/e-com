@@ -12,20 +12,26 @@ public class RbacGuard {
 
     public static final String PRODUCTS_READ = "products:read";
     public static final String PRODUCTS_WRITE = "products:write";
-    public static final String PRODUCTS_PRICE_WRITE = "products:price:write";
+    public static final String PRODUCTS_PRICE_WRITE = "products:price_write";
     public static final String INVENTORY_READ = "inventory:read";
     public static final String INVENTORY_WRITE = "inventory:write";
     public static final String ORDERS_READ = "orders:read";
-    public static final String ORDERS_WRITE = "orders:write";
+    public static final String ORDERS_WRITE = "orders:manage";
     public static final String ORDERS_CREATE = "orders:create";
-    public static final String SHIPMENTS_WRITE = "shipments:write";
+    public static final String SHIPMENTS_WRITE = "shipments:create";
     public static final String ANALYTICS_READ = "analytics:read";
     public static final String VENDORS_MANAGE = "vendors:manage";
     public static final String AUDIT_READ = "audit:read";
     public static final String SYSTEM_MANAGE = "system:manage";
 
     private static final Map<UserRole, List<String>> ROLE_PERMISSIONS = Map.of(
-            UserRole.ADMIN, List.of("*"),
+            UserRole.ADMIN, List.of(
+                    "*",
+                    PRODUCTS_READ, PRODUCTS_WRITE, PRODUCTS_PRICE_WRITE,
+                    INVENTORY_READ, INVENTORY_WRITE,
+                    ORDERS_READ, ORDERS_WRITE, ORDERS_CREATE,
+                    SHIPMENTS_WRITE, ANALYTICS_READ, VENDORS_MANAGE, AUDIT_READ, SYSTEM_MANAGE
+            ),
             UserRole.VENDOR_OWNER, List.of(
                     PRODUCTS_READ, PRODUCTS_WRITE, PRODUCTS_PRICE_WRITE,
                     INVENTORY_READ, INVENTORY_WRITE,

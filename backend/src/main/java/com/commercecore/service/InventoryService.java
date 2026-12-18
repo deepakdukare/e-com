@@ -327,6 +327,21 @@ public class InventoryService {
                 .orElse(null);
     }
 
+    public String findWarehouseWithReservedStock(String skuId, int quantity) {
+        List<InventoryLevel> levels = inventoryRepo.findBySkuId(skuId);
+        return levels.stream()
+                .filter(l -> l.getReservedQuantity() >= quantity)
+                .sorted((a, b) -> Integer.compare(b.getReservedQuantity(), a.getReservedQuantity()))
+                .map(InventoryLevel::getWarehouseId)
+                .findFirst()
+                .orElseGet(() -> levels.stream()
+                        .filter(l -> l.getReservedQuantity() > 0)
+                        .sorted((a, b) -> Integer.compare(b.getReservedQuantity(), a.getReservedQuantity()))
+                        .map(InventoryLevel::getWarehouseId)
+                        .findFirst()
+                        .orElse(null));
+    }
+
     private InventoryState computeState(InventoryLevel level) {
         int available = level.getQuantity() - level.getReservedQuantity();
         if (available <= 0) {

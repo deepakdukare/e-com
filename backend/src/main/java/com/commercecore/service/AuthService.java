@@ -273,10 +273,13 @@ public class AuthService {
 
     public Map<String, Object> principalToMap(AuthPrincipal p) {
         Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", p.sub());
         m.put("sub", p.sub());
         m.put("email", p.email());
         m.put("name", p.name());
+        m.put("tenantId", p.tenantId());
         m.put("tenant_id", p.tenantId());
+        m.put("vendorId", p.vendorId());
         m.put("vendor_id", p.vendorId());
         m.put("role", p.role());
         m.put("roles", p.roles());

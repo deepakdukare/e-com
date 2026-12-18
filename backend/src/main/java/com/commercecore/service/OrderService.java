@@ -225,17 +225,19 @@ public class OrderService {
                     inventoryService.fulfillReservation(item.getSkuId(), wh, item.getQuantity(), order.getId(), user.email());
                 }
             }
-        } else if (nextStatus == OrderStatus.CANCELLED) {
+        } else if (nextStatus == OrderStatus.CANCELLED || nextStatus == OrderStatus.FAILED) {
             if (prevStatus == OrderStatus.PENDING || prevStatus == OrderStatus.CONFIRMED || prevStatus == OrderStatus.READY_TO_SHIP) {
                 for (OrderItem item : order.getItems()) {
-                    String wh = findReservedWarehouse(item.getSkuId());
+                    String wh = findReservedWarehouse(item.getSkuId(), item.getQuantity());
                     if (wh != null) {
                         inventoryService.releaseReservation(item.getSkuId(), wh, item.getQuantity(), order.getId(), user.email());
                     }
                 }
             }
-            paymentGateway.refund(order.getOrderNumber(), order.getTotalAmount());
-            order.setPaymentStatus("REFUNDED");
+            if (nextStatus == OrderStatus.CANCELLED) {
+                paymentGateway.refund(order.getOrderNumber(), order.getTotalAmount());
+                order.setPaymentStatus("REFUNDED");
+            }
         } else if (nextStatus == OrderStatus.DELIVERED) {
             paymentGateway.capture(order.getOrderNumber(), order.getTotalAmount());
             order.setPaymentStatus("SETTLED");
@@ -250,9 +252,17 @@ public class OrderService {
         orderRepo.save(order);
 
         cacheService.invalidatePrefix("analytics:");
+        Map<String, Object> evtPayload = new LinkedHashMap<>();
+        evtPayload.put("id", order.getId());
+        evtPayload.put("orderNumber", order.getOrderNumber());
+        evtPayload.put("from", prevStatus.name());
+        evtPayload.put("to", nextStatus.name());
+        if (nextStatus == OrderStatus.DELIVERED) {
+            evtPayload.put("reviewRequestTriggered", true);
+            evtPayload.put("loyaltyPointsAwarded", order.getTotalAmount().intValue());
+        }
         eventBus.publish("order." + nextStatus.name().toLowerCase(), order.getTenantId(), vendorId,
-                Map.of("id", order.getId(), "orderNumber", order.getOrderNumber(), "from", prevStatus.name(), "to", nextStatus.name()),
-                user.sub(), user.email(), requestId, ipAddress);
+                evtPayload, user.sub(), user.email(), requestId, ipAddress);
 
         return toOrderDto(order);
     }

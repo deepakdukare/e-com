@@ -126,7 +126,7 @@ public class AuthService {
         return issueTokenBundle(user, null, requestId, ipAddress, "auth.register");
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public Map<String, Object> refresh(String rawRefreshToken, String requestId, String ipAddress) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             throw ApiException.unauthorized("Missing refresh token");

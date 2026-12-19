@@ -92,6 +92,14 @@ public class RbacGuard {
         }
     }
 
+    public void enforceTenantScope(AuthPrincipal user, String tenantId) {
+        requireAuthenticated(user);
+        if (user.isAdmin()) return;
+        if (tenantId != null && !tenantId.equals(user.tenantId())) {
+            throw ApiException.forbidden("Cross-tenant access denied for tenant " + tenantId);
+        }
+    }
+
     public void enforceWarehouseScope(AuthPrincipal user, String warehouseId) {
         requireAuthenticated(user);
         if ("WAREHOUSE_MANAGER".equals(user.role())) {

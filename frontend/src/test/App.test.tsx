@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiRequest, clearClientCache } from '../api/client';
 import App from '../App';
 import { AnalyticsDashboard } from '../components/AnalyticsDashboard';
 import { AuditModule } from '../components/AuditModule';
@@ -435,5 +436,55 @@ describe('CommerceCore Frontend Modules', () => {
 
     fireEvent.click(screen.getByTitle('Collapse sidebar'));
     expect(screen.getByTitle('Expand sidebar')).toBeInTheDocument();
+  });
+
+  it('supports MFA setup modal, XLSX export button, and client-side TTL cache invalidation', async () => {
+    clearClientCache();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      const s = String(url);
+      if (s.includes('/inventory/alerts')) return mockFetchJson({ data: [] });
+      if (s.includes('/auth/mfa/enable')) {
+        return mockFetchJson({
+          mfaEnabled: true,
+          secret: 'JBSWY3DPEHPK3PXP',
+          otpauthUri: 'otpauth://totp/CommerceCore:owner@apex.io',
+        });
+      }
+      return mockFetchJson({ data: [{ id: 'vend_apex' }] });
+    });
+
+    const ownerStore = makeTestStore({
+      id: 'u1',
+      tenantId: 'tenant_apex',
+      vendorId: 'vend_apex',
+      email: 'owner@apex.io',
+      name: 'Marcus Chen',
+      role: 'VENDOR_OWNER',
+      assignedWarehouseIds: [],
+      permissions: ['analytics:read', 'products:read', 'inventory:read', 'orders:read', 'audit:read'],
+    });
+
+    render(
+      <Provider store={ownerStore}>
+        <Layout>
+          <div>Body</div>
+        </Layout>
+      </Provider>
+    );
+
+    fireEvent.click(screen.getAllByText('Marcus Chen')[0]);
+    expect(screen.getByText(/Two-Factor Auth \(RFC 6238 TOTP\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Enable MFA'));
+    await waitFor(() => expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument());
+
+    // Client-side TTL cache deduplicates GET /vendors then invalidates on mutation
+    fetchMock.mockClear();
+    await apiRequest('/vendors', { cacheTtlMs: 30_000 });
+    await apiRequest('/vendors', { cacheTtlMs: 30_000 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await apiRequest('/vendors', { method: 'POST', body: '{}' });
+    await apiRequest('/vendors', { cacheTtlMs: 30_000 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: commercecore-config
+data:
+  SPRING_PROFILES_ACTIVE: "prod"
+  SEED_DEMO_DATA: "false"
+  COOKIE_SECURE: "true"
+  REDIS_HOST: "commercecore-redis.internal"
+  REDIS_PORT: "6379"
+  RATE_LIMIT_AUTH: "1000"
+  RATE_LIMIT_ANON: "100"
+  CORS_ORIGIN: "https://app.commercecore.io"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: commercecore-secrets
+type: Opaque
+stringData:
+  DATABASE_URL: "jdbc:postgresql://pgbouncer.internal:6432/ecommerce_platform"
+  READ_REPLICA_URL: "jdbc:postgresql://pgbouncer-ro.internal:6432/ecommerce_platform"
+  PGUSER: "replace-via-vault-or-external-secrets"
+  PGPASSWORD: "replace-via-vault-or-external-secrets"
+  JWT_ACCESS_SECRET: "replace-via-vault-min-32-chars"
+  JWT_PREVIOUS_SECRET: "replace-via-vault-min-32-chars"
+  AES_ENCRYPTION_KEY: "replace-via-vault-min-32-chars"
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ecommerce-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/ssl-protocols: "TLSv1.3"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+spec:
+  tls:
+    - hosts:
+        - app.commercecore.io
+      secretName: commercecore-tls-cert
+  rules:
+    - host: app.commercecore.io
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: ecommerce-api-svc
+                port:
+                  number: 80
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: ecommerce-api-svc
+                port:
+                  number: 80

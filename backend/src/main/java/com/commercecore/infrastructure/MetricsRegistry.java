@@ -87,6 +87,10 @@ public class MetricsRegistry {
         long uptimeSec = Math.max(1L, (System.currentTimeMillis() - startedAtMs) / 1000L);
         long memMb = Math.round((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024.0 * 1024.0));
         double loadAvg = ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
+        java.io.File rootDisk = new java.io.File(".");
+        long diskTotalMb = Math.round(rootDisk.getTotalSpace() / (1024.0 * 1024.0));
+        long diskUsableMb = Math.round(rootDisk.getUsableSpace() / (1024.0 * 1024.0));
+        double throughputRps = round2((double) total / Math.max(1L, uptimeSec));
 
         List<Order> allOrders = orderRepository.findAll();
         long validOrders = allOrders.stream()
@@ -135,7 +139,10 @@ public class MetricsRegistry {
         res.put("systemMetrics", Map.of(
                 "memoryMb", memMb,
                 "cpus", Runtime.getRuntime().availableProcessors(),
-                "systemLoadAverage", loadAvg
+                "systemLoadAverage", loadAvg,
+                "diskTotalMb", diskTotalMb,
+                "diskUsableMb", diskUsableMb,
+                "networkThroughputRps", throughputRps
         ));
         res.put("businessCounters", Map.of(
                 "totalRequests", total,
@@ -173,11 +180,16 @@ public class MetricsRegistry {
         Map<String, Object> lat = (Map<String, Object>) summary.get("latencyMs");
         @SuppressWarnings("unchecked")
         Map<String, Object> biz = (Map<String, Object>) summary.get("businessCounters");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> sys = (Map<String, Object>) summary.get("systemMetrics");
         sb.append("# HELP commerce_http_latency_p95_ms 95th percentile latency in ms\n");
         sb.append("# TYPE commerce_http_latency_p95_ms gauge\n");
         sb.append("commerce_http_latency_p95_ms ").append(lat.get("p95")).append("\n");
         sb.append("commerce_http_errors_total ").append(errorRequests.get()).append("\n");
         sb.append("commerce_system_memory_mb ").append(summary.get("memoryMb")).append("\n");
+        sb.append("commerce_system_disk_usable_mb ").append(sys.get("diskUsableMb")).append("\n");
+        sb.append("commerce_system_disk_total_mb ").append(sys.get("diskTotalMb")).append("\n");
+        sb.append("commerce_system_throughput_rps ").append(sys.get("networkThroughputRps")).append("\n");
         sb.append("commerce_business_orders_total ").append(biz.get("totalOrders")).append("\n");
         sb.append("commerce_business_revenue_total ").append(biz.get("totalRevenue")).append("\n");
         sb.append("commerce_business_low_stock_alerts ").append(biz.get("lowStockAlerts")).append("\n");

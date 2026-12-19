@@ -26,6 +26,12 @@ jobs:
           scan-ref: backend
           severity: CRITICAL,HIGH
           ignore-unfixed: true
+      - name: Static Code & Security Analysis (SonarQube)
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@v4
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
 
   frontend:
     runs-on: ubuntu-latest
@@ -111,3 +117,14 @@ jobs:
             kubectl rollout undo deployment/ecommerce-api --namespace=production
             exit 1
           fi
+
+  dast-security:
+    needs: [deploy-staging]
+    if: env.STAGING_BASE_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: OWASP ZAP Baseline DAST Scan
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: ${{ secrets.STAGING_BASE_URL }}

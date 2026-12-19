@@ -2,15 +2,19 @@ package com.commercecore.controller;
 
 import com.commercecore.domain.AuditLog;
 import com.commercecore.domain.Enums.UserRole;
+import com.commercecore.domain.NotificationOutbox;
 import com.commercecore.events.DomainEventBus;
 import com.commercecore.infrastructure.CacheService;
 import com.commercecore.infrastructure.MetricsRegistry;
+import com.commercecore.infrastructure.ObjectStorageService;
 import com.commercecore.infrastructure.WebSocketGateway;
 import com.commercecore.repository.AuditLogRepository;
+import com.commercecore.repository.NotificationOutboxRepository;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.JwtKeyRing;
 import com.commercecore.security.RbacGuard;
 import com.commercecore.service.DataArchivalService;
+import com.commercecore.service.PaymentGatewayService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
@@ -26,8 +30,11 @@ import java.util.Map;
 public class AuditController {
 
     private final AuditLogRepository auditLogRepo;
+    private final NotificationOutboxRepository outboxRepo;
     private final DomainEventBus eventBus;
     private final CacheService cacheService;
+    private final ObjectStorageService storageService;
+    private final PaymentGatewayService paymentGateway;
     private final WebSocketGateway webSocketGateway;
     private final JwtKeyRing jwtKeyRing;
     private final MetricsRegistry metricsRegistry;
@@ -36,8 +43,11 @@ public class AuditController {
     private final ObjectMapper objectMapper;
 
     public AuditController(AuditLogRepository auditLogRepo,
+                           NotificationOutboxRepository outboxRepo,
                            DomainEventBus eventBus,
                            CacheService cacheService,
+                           ObjectStorageService storageService,
+                           PaymentGatewayService paymentGateway,
                            WebSocketGateway webSocketGateway,
                            JwtKeyRing jwtKeyRing,
                            MetricsRegistry metricsRegistry,
@@ -45,8 +55,11 @@ public class AuditController {
                            RbacGuard rbacGuard,
                            ObjectMapper objectMapper) {
         this.auditLogRepo = auditLogRepo;
+        this.outboxRepo = outboxRepo;
         this.eventBus = eventBus;
         this.cacheService = cacheService;
+        this.storageService = storageService;
+        this.paymentGateway = paymentGateway;
         this.webSocketGateway = webSocketGateway;
         this.jwtKeyRing = jwtKeyRing;
         this.metricsRegistry = metricsRegistry;
@@ -63,6 +76,8 @@ public class AuditController {
                 "versions", List.of("v1", "v2"),
                 "timestamp", Instant.now().toString(),
                 "cacheMode", cacheService.getMode(),
+                "storageMode", storageService.getBackendMode(),
+                "paymentMode", paymentGateway.getGatewayMode(),
                 "wsClients", webSocketGateway.getConnectedClientCount(),
                 "activeJwtKid", jwtKeyRing.getActiveKid()
         );
@@ -123,6 +138,17 @@ public class AuditController {
             throw com.commercecore.exception.ApiException.forbidden("Vendor tenant scope required for event stream");
         }
         return Map.of("data", eventBus.getRecentEventsForVendor(user.vendorId(), limit));
+    }
+
+    @GetMapping({"/api/v1/notifications/outbox", "/api/v2/notifications/outbox"})
+    public Map<String, Object> notificationsOutbox(@AuthenticationPrincipal AuthPrincipal user,
+                                                   @RequestParam(defaultValue = "50") int limit) {
+        rbacGuard.requirePermission(user, RbacGuard.AUDIT_READ);
+        PageRequest page = PageRequest.of(0, Math.max(1, Math.min(limit, 200)));
+        List<NotificationOutbox> items = user.isAdmin()
+                ? outboxRepo.findAllByOrderByCreatedAtDesc(page)
+                : outboxRepo.findByVendorIdOrderByCreatedAtDesc(user.vendorId(), page);
+        return Map.of("data", items);
     }
 
     @PostMapping({"/api/v1/archive/run", "/api/v2/archive/run"})

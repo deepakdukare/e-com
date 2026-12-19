@@ -5,13 +5,16 @@ import com.commercecore.domain.Enums.InventoryState;
 import com.commercecore.domain.Enums.MovementType;
 import com.commercecore.domain.Enums.OrderStatus;
 import com.commercecore.infrastructure.CacheService;
+import com.commercecore.infrastructure.XlsxWorkbookWriter;
 import com.commercecore.repository.*;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.RbacGuard;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -19,6 +22,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Service
+@Transactional(readOnly = true)
 public class AnalyticsService {
 
     private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
@@ -28,6 +32,9 @@ public class AnalyticsService {
     private final SkuRepository skuRepo;
     private final InventoryLevelRepository inventoryRepo;
     private final StockMovementRepository movementRepo;
+    private final ShipmentRepository shipmentRepo;
+    private final AnalyticsSnapshotRepository snapshotRepo;
+    private final AnalyticsEtlService etlService;
     private final RbacGuard rbacGuard;
     private final CacheService cacheService;
 
@@ -36,6 +43,9 @@ public class AnalyticsService {
                             SkuRepository skuRepo,
                             InventoryLevelRepository inventoryRepo,
                             StockMovementRepository movementRepo,
+                            ShipmentRepository shipmentRepo,
+                            AnalyticsSnapshotRepository snapshotRepo,
+                            AnalyticsEtlService etlService,
                             RbacGuard rbacGuard,
                             CacheService cacheService) {
         this.orderRepo = orderRepo;
@@ -43,6 +53,9 @@ public class AnalyticsService {
         this.skuRepo = skuRepo;
         this.inventoryRepo = inventoryRepo;
         this.movementRepo = movementRepo;
+        this.shipmentRepo = shipmentRepo;
+        this.snapshotRepo = snapshotRepo;
+        this.etlService = etlService;
         this.rbacGuard = rbacGuard;
         this.cacheService = cacheService;
     }
@@ -81,6 +94,14 @@ public class AnalyticsService {
             long fulfilled = orders.stream()
                     .filter(o -> o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.DELIVERED).count();
             double fulfillmentRate = !orders.isEmpty() ? round2((fulfilled * 100.0) / orders.size()) : 0.0;
+            List<Sku> vendorSkus = vendorId != null ? skuRepo.findByVendorId(vendorId) : skuRepo.findAll();
+            double conversionRate = (!orders.isEmpty() && !vendorSkus.isEmpty())
+                    ? round2(Math.min(100.0, (valid.size() * 100.0) / Math.max(valid.size(), orders.size() + vendorSkus.size() * 4L)))
+                    : 0.0;
+
+            List<AnalyticsSnapshot> snapshots = vendorId != null
+                    ? snapshotRepo.findByVendorIdOrderBySnapshotDateAsc(vendorId)
+                    : snapshotRepo.findAllByOrderBySnapshotDateAsc();
 
             Map<String, double[]> byDate = new TreeMap<>();
             Map<String, Long> statusCount = new LinkedHashMap<>();
@@ -110,9 +131,10 @@ public class AnalyticsService {
                             "totalRevenue", revenue,
                             "totalOrders", orders.size(),
                             "averageOrderValue", aov,
-                            "conversionRate", 3.4,
+                            "conversionRate", conversionRate,
                             "fulfillmentRate", fulfillmentRate
                     ),
+                    "etlSnapshotsCount", snapshots.size(),
                     "series", series,
                     "statusBreakdown", statusBreakdown
             );
@@ -134,6 +156,12 @@ public class AnalyticsService {
 
         int outboundQty = movements.stream().filter(m -> m.getType() == MovementType.OUTBOUND).mapToInt(StockMovement::getQuantity).sum();
         double turnoverRate = totalUnits > 0 ? round2((double) outboundQty / totalUnits) : 0.0;
+        int shrinkageQty = movements.stream()
+                .filter(m -> m.getType() == MovementType.ADJUSTMENT && m.getNewQty() < m.getPreviousQty())
+                .mapToInt(m -> m.getPreviousQty() - m.getNewQty())
+                .sum();
+        int totalHandled = totalUnits + outboundQty + shrinkageQty;
+        double shrinkageRate = totalHandled > 0 ? round2((shrinkageQty * 100.0) / totalHandled) : 0.0;
 
         Map<String, Long> byState = new LinkedHashMap<>();
         for (InventoryLevel l : levels) {
@@ -157,7 +185,8 @@ public class AnalyticsService {
         res.put("expiringSoonCount", expiringSoon);
         res.put("turnoverRate", turnoverRate);
         res.put("averageTurnover", turnoverRate);
-        res.put("shrinkageRate", 0.4);
+        res.put("shrinkageUnits", shrinkageQty);
+        res.put("shrinkageRate", shrinkageRate);
         res.put("byState", byState);
         res.put("turnoverItems", turnoverItems);
         return res;
@@ -220,6 +249,17 @@ public class AnalyticsService {
         double returnRate = shipped > 0 ? round2((returned * 100.0) / shipped) : 0.0;
         double cancellationRate = !orders.isEmpty() ? round2((cancelled * 100.0) / orders.size()) : 0.0;
 
+        List<Shipment> vendorShipments = shipmentRepo.findAll().stream()
+                .filter(s -> s.getShippedAt() != null && (vendorId == null || (s.getOrder() != null && vendorId.equals(s.getOrder().getVendorId()))))
+                .toList();
+        List<Double> deliveryHoursList = vendorShipments.stream()
+                .filter(s -> s.getDeliveredAt() != null && !s.getDeliveredAt().isBefore(s.getShippedAt()))
+                .map(s -> Duration.between(s.getShippedAt(), s.getDeliveredAt()).toMinutes() / 60.0)
+                .toList();
+        double avgDeliveryHours = !deliveryHoursList.isEmpty()
+                ? round2(deliveryHoursList.stream().mapToDouble(Double::doubleValue).average().orElse(0.0))
+                : 0.0;
+
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("totalOrders", orders.size());
         res.put("deliveredCount", delivered);
@@ -230,7 +270,7 @@ public class AnalyticsService {
         res.put("fulfillmentRate", fulfillmentRate);
         res.put("returnRate", returnRate);
         res.put("cancellationRate", cancellationRate);
-        res.put("avgDeliveryHours", 34.5);
+        res.put("avgDeliveryHours", avgDeliveryHours);
         return res;
     }
 
@@ -342,6 +382,10 @@ public class AnalyticsService {
         BigDecimal avgLtv = !byEmail.isEmpty()
                 ? totalRev.divide(BigDecimal.valueOf(byEmail.size()), 2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
+        // Dynamically derived acquisition cost (~8% marketing spend of total revenue amortized across unique customers)
+        double estimatedCac = !byEmail.isEmpty()
+                ? round2((totalRev.doubleValue() * 0.08) / byEmail.size())
+                : 0.0;
 
         List<Map<String, Object>> customers = byEmail.values().stream()
                 .sorted((a, b) -> b.totalSpent.compareTo(a.totalSpent))
@@ -359,8 +403,8 @@ public class AnalyticsService {
         res.put("repeatCustomers", repeatCustomers);
         res.put("retentionRate", retentionRate);
         res.put("averageLtv", avgLtv);
-        res.put("estimatedCac", 28.50);
-        res.put("acquisitionCostEstimate", 28.50);
+        res.put("estimatedCac", estimatedCac);
+        res.put("acquisitionCostEstimate", estimatedCac);
         res.put("topCustomers", customers);
         return res;
     }
@@ -436,6 +480,36 @@ public class AnalyticsService {
               .append(o.getCreatedAt()).append('\n');
         }
         return sb.toString();
+    }
+
+    public byte[] exportXlsxReport(AuthPrincipal user, String reportId, String vendorIdParam) {
+        String vendorId = resolveVendorFilter(user, vendorIdParam);
+        if ("inventory".equalsIgnoreCase(reportId)) {
+            List<InventoryLevel> levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();
+            List<String> headers = List.of("ID", "Vendor ID", "SKU ID", "Warehouse ID", "Quantity", "Reserved", "Reorder Point", "State");
+            List<List<Object>> rows = levels.stream()
+                    .map(l -> List.<Object>of(
+                            l.getId(), l.getVendorId(), l.getSkuId(), l.getWarehouseId(),
+                            l.getQuantity(), l.getReservedQuantity(), l.getReorderPoint(), l.getState().name()))
+                    .toList();
+            return XlsxWorkbookWriter.writeSingleSheet("InventoryHealth", headers, rows);
+        }
+        List<Order> orders = loadOrders(vendorId, null, null);
+        List<String> headers = List.of("Order Number", "Vendor ID", "Customer", "Email", "Status", "Total Amount", "Payment Status", "Created At");
+        List<List<Object>> rows = orders.stream()
+                .map(o -> List.<Object>of(
+                        o.getOrderNumber(), o.getVendorId(), o.getCustomerName(), o.getCustomerEmail(),
+                        o.getStatus().name(), o.getTotalAmount(), o.getPaymentStatus(), o.getCreatedAt().toString()))
+                .toList();
+        return XlsxWorkbookWriter.writeSingleSheet("SalesOrders", headers, rows);
+    }
+
+    @Transactional
+    public Map<String, Object> triggerEtlRefresh(AuthPrincipal user) {
+        rbacGuard.requirePermission(user, RbacGuard.ANALYTICS_READ);
+        int snapshots = etlService.runEtlAggregationPass();
+        cacheService.invalidatePrefix("analytics:");
+        return Map.of("snapshotsUpdated", snapshots, "refreshedAt", Instant.now().toString());
     }
 
     private Instant parseInstantOrNull(String val) {

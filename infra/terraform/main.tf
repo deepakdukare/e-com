@@ -60,6 +60,32 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "vendor_assets_sse
   }
 }
 
+resource "aws_vpc" "platform" {
+  cidr_block           = "10.20.0.0/16"
+  enable_dns_support   = true
+  enable_dns_hostnames = true
+  tags = { Name = "commercecore-${var.environment}-vpc" }
+}
+
+resource "aws_subnet" "private_a" {
+  vpc_id            = aws_vpc.platform.id
+  cidr_block        = "10.20.1.0/24"
+  availability_zone = "${var.aws_region}a"
+  tags = { Name = "commercecore-${var.environment}-private-a" }
+}
+
+resource "aws_subnet" "private_b" {
+  vpc_id            = aws_vpc.platform.id
+  cidr_block        = "10.20.2.0/24"
+  availability_zone = "${var.aws_region}b"
+  tags = { Name = "commercecore-${var.environment}-private-b" }
+}
+
+resource "aws_db_subnet_group" "postgres" {
+  name       = "commercecore-${var.environment}-db-subnets"
+  subnet_ids = [aws_subnet.private_a.id, aws_subnet.private_b.id]
+}
+
 resource "aws_db_instance" "postgres" {
   identifier              = "commercecore-${var.environment}-pg15"
   engine                  = "postgres"
@@ -67,10 +93,25 @@ resource "aws_db_instance" "postgres" {
   instance_class          = "db.m6i.large"
   allocated_storage       = 100
   multi_az                = true
+  db_subnet_group_name    = aws_db_subnet_group.postgres.name
   storage_encrypted       = true
   kms_key_id              = aws_kms_key.platform_kms.arn
   backup_retention_period = 35
   skip_final_snapshot     = false
+}
+
+provider "aws" {
+  alias  = "west"
+  region = "us-west-2"
+}
+
+resource "aws_db_instance" "postgres_west_replica" {
+  provider            = aws.west
+  identifier          = "commercecore-${var.environment}-pg15-uswest2"
+  replicate_source_db = aws_db_instance.postgres.arn
+  instance_class      = "db.m6i.large"
+  storage_encrypted   = true
+  skip_final_snapshot = true
 }
 
 resource "aws_elasticache_replication_group" "redis" {
@@ -120,15 +161,36 @@ resource "aws_iam_role" "eks_cluster" {
   })
 }
 
+resource "aws_iam_role" "eks_nodes" {
+  name = "commercecore-${var.environment}-eks-node-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
+}
+
 resource "aws_eks_cluster" "platform" {
   name     = "commercecore-${var.environment}-eks"
   role_arn = aws_iam_role.eks_cluster.arn
   vpc_config {
-    subnet_ids = var.subnet_ids
+    subnet_ids = [aws_subnet.private_a.id, aws_subnet.private_b.id]
   }
 }
 
-variable "subnet_ids" {
-  type    = list(string)
-  default = []
+resource "aws_eks_node_group" "platform_nodes" {
+  cluster_name    = aws_eks_cluster.platform.name
+  node_group_name = "commercecore-${var.environment}-ng"
+  node_role_arn   = aws_iam_role.eks_nodes.arn
+  subnet_ids      = [aws_subnet.private_a.id, aws_subnet.private_b.id]
+  instance_types  = ["m6i.large"]
+
+  scaling_config {
+    desired_size = 3
+    max_size     = 10
+    min_size     = 3
+  }
 }

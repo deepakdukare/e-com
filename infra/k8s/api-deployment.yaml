@@ -19,6 +19,14 @@ spec:
           image: ghcr.io/commercecore/ecommerce-api:latest
           ports:
             - containerPort: 4000
+          envFrom:
+            - configMapRef:
+                name: commercecore-config
+            - secretRef:
+                name: commercecore-secrets
+          env:
+            - name: APP_WORKER_ENABLED
+              value: "false"
           resources:
             requests:
               cpu: "1000m"

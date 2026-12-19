@@ -85,6 +85,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/refresh", "/api/v2/auth/refresh",
                                 "/api/v1/auth/logout", "/api/v2/auth/logout",
                                 "/api/v1/auth/csrf-token", "/api/v2/auth/csrf-token",
+                                "/api/v1/payments/webhook", "/api/v2/payments/webhook",
                                 "/ws",
                                 "/error"
                         ).permitAll()

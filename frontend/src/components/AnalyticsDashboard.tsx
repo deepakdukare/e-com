@@ -171,6 +171,23 @@ export function AnalyticsDashboard() {
     }
   };
 
+  const handleExportXlsx = async (reportId: string) => {
+    try {
+      const blob = await apiRequest<Blob>(
+        `/analytics/export/${reportId}?vendorId=${selectedVendorId}&format=xlsx`
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${reportId}-${selectedVendorId}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      dispatch(showToast({ type: 'success', message: 'Excel (.xlsx) report exported' }));
+    } catch (err) {
+      dispatch(showToast({ type: 'error', message: (err as Error).message }));
+    }
+  };
+
   const generateCustomReport = async () => {
     try {
       const rep = await apiRequest<Record<string, unknown>>(
@@ -250,6 +267,13 @@ export function AnalyticsDashboard() {
           >
             <Download className="h-3.5 w-3.5" />
             Financial CSV
+          </button>
+          <button
+            onClick={() => handleExportXlsx('sales-top-sellers')}
+            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs font-medium text-white transition"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export Excel (.xlsx)
           </button>
         </div>
       </div>

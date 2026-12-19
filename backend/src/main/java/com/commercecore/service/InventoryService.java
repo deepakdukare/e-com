@@ -437,6 +437,12 @@ public class InventoryService {
         m.put("productName", prod != null ? prod.getName() : "Unknown Product");
         m.put("warehouseName", wh != null ? wh.getName() : il.getWarehouseId());
         m.put("warehouseCode", wh != null ? wh.getCode() : "");
+        m.put("_links", Map.of(
+                "self", Map.of("href", "/api/v1/inventory/" + il.getSkuId() + "/levels"),
+                "adjust", Map.of("href", "/api/v1/inventory/" + il.getSkuId() + "/adjust"),
+                "reserve", Map.of("href", "/api/v1/inventory/" + il.getSkuId() + "/reserve"),
+                "movements", Map.of("href", "/api/v1/inventory/movements/" + il.getSkuId())
+        ));
         return m;
     }
 

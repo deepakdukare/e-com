@@ -17,14 +17,19 @@ spec:
       containers:
         - name: worker
           image: ghcr.io/commercecore/ecommerce-api:latest
-          command: ["java", "-jar", "app.jar"]
+          command: ["java", "-jar", "app.jar", "--spring.main.web-application-type=none"]
+          envFrom:
+            - configMapRef:
+                name: commercecore-config
+            - secretRef:
+                name: commercecore-secrets
           env:
             - name: SPRING_PROFILES_ACTIVE
               value: "prod"
             - name: SEED_DEMO_DATA
               value: "false"
-            - name: PORT
-              value: "4001"
+            - name: APP_WORKER_ENABLED
+              value: "true"
           resources:
             requests:
               cpu: "500m"

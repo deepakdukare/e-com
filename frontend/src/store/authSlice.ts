@@ -17,7 +17,7 @@ const initialState: AuthState = {
 
 export const loginUser = createAsyncThunk(
   'auth/login',
-  async (creds: { email: string; password: string }) => {
+  async (creds: { email: string; password: string; mfaCode?: string }) => {
     const data = await apiRequest<{
       accessToken: string;
       refreshToken: string;

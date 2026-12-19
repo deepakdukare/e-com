@@ -20,6 +20,7 @@ interface AuthForm {
   name?: string;
   email: string;
   password: string;
+  mfaCode?: string;
 }
 
 const DEMO_PERSONAS = [
@@ -90,7 +91,13 @@ export function LoginView() {
     dispatch(clearAuthError());
     setRegError(null);
     if (mode === 'login') {
-      dispatch(loginUser({ email: data.email, password: data.password }));
+      dispatch(
+        loginUser({
+          email: data.email,
+          password: data.password,
+          ...(data.mfaCode ? { mfaCode: data.mfaCode } : {}),
+        })
+      );
       return;
     }
 
@@ -235,6 +242,19 @@ export function LoginView() {
                   <p className="text-xs text-rose-400 mt-1">{errors.password.message}</p>
                 )}
               </div>
+
+              {mode === 'login' && (error?.toLowerCase().includes('mfa') || undefined) && (
+                <div>
+                  <label className="block text-xs font-medium text-amber-300 mb-1.5">
+                    MFA Verification Code (TOTP)
+                  </label>
+                  <input
+                    {...register('mfaCode')}
+                    placeholder="123456"
+                    className="w-full rounded-xl bg-slate-950 border border-amber-500/50 px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"

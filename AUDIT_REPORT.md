@@ -314,3 +314,28 @@ All checks below were executed directly during this read-only audit on **2026-12
    - `GET /api/v1/audit-logs`, `GET /api/v1/events`, `POST /api/v1/archive/run`, `GET /api/v1/metrics/summary`, `GET /metrics` (`AuditController.java:73-141`)
    - `POST /api/v1/auth/rotate-key`, `GET /api/v1/auth/export-my-data`, `DELETE /api/v1/auth/me`, `POST /api/v1/auth/mfa/enable`, `POST /api/v1/auth/mfa/verify` (`AuthController.java:101-130`)
 9. **Automatic Scheduled Archival & Demo Seeder** (`ScheduledWorker.java`, `DataSeeder.java`).
+
+---
+
+## 7. Post-Audit Security & Architecture Remediation (Verified 2026-12-19)
+
+All critical and high-risk security findings reported in Section 4 (Findings #1–#8), plus Redis distributed caching/rate-limiting, PostgreSQL RLS connection binding, order shipment transition guards, and CI/CD deployment hardening have been remediated and verified:
+
+| Remediation Item | Implementation Evidence | Verification Result |
+|---|---|---|
+| **Lock down `POST /api/v1/auth/register` to `CUSTOMER` + add sanctioned staff provisioning** | `AuthService.java:101-189`, `VendorController.java:236-243` (`POST /api/v1/vendors/{id}/users`) | Tested (`403` on self-register as `VENDOR_OWNER`/`VENDOR_MANAGER`/`WAREHOUSE_MANAGER`/`ADMIN`; live probe `RegisterVendorOwner=403`) |
+| **Secure `GET /api/v1/shipments/{shipmentId}/label.pdf`** | `OrderController.java:90-96`, `OrderService.java:361-383` (`@Transactional(readOnly = true)`, `ORDERS_READ` + vendor/customer ownership guard) | Tested (`401` unauth, `403` cross-tenant, `200` owner/customer; live probe `UnauthLabel=401 OwnerLabel=200`) |
+| **Stop `/api/v1/events`, `/ws`, & `DRAFT` product leaks** | `AuditController.java:113-127`, `DomainEventBus.java:100-118`, `WebSocketGateway.java:87-96`, `ProductController.java:30-59,95-103`, `ProductService.java:124-135`, `OrderService.java:125-128` | Tested + live probed (`CustEvents=403`, `CustDraftGet=404`, `CustDraftList=403`, `CustDraftSearchCount=0`, `WS` isolates `CUSTOMER` from admin/platform events) |
+| **Cross-tenant category linking & `createShipment` state guard** | `ProductService.java:244-256`, `VendorController.java:105-119`, `OrderService.java:320-324`, `OrdersModule.tsx:267` | Tested (`403` cross-tenant `cat_home`, `400 INVALID_STATUS_TRANSITION` shipping `PENDING` order) |
+| **Default-deny Spring Security filter chain & CSRF cookie fallback** | `SecurityConfig.java:58-92`, `SecurityFilters.java:95-103`, `AuthController.java:144-152` | Tested (`401` JSON `UNAUTHORIZED` on anonymous protected routes; `cookieSecure` configurable for TLS) |
+| **Production secret guard, persisted encrypted JWT `kid` keys** | `SecurityStartupValidator.java:25-60`, `JwtSigningKey.java`, `JwtKeyRing.java:40-156`, `AppProperties.java`, `application-prod.yml` | Tested (startup fails if `prod` uses dev secrets or `seed-demo-data=true`; rotated `kid` encrypted with `AES-GCM` & persisted to `jwt_keys`) |
+| **Redis 7 RESP2 distributed cache & rate-limit client** | `RedisRespClient.java:24-160`, `CacheService.java:19-68`, `SecurityFilters.java:124-130`, `docker-compose.yml` | Built & verified (activates automatically when `REDIS_HOST` is configured & reachable; safe fallback in H2 single-node mode) |
+| **PostgreSQL RLS `app.current_tenant_id` binding & fail-closed DDL** | `TenantContext.java`, `JwtAuthFilter.java:25-48`, `RlsDataSourceConfig.java:22-72`, `db/rls.sql:29-35` | Compiles cleanly; sets `app.current_tenant_id` on every PostgreSQL connection and resets on close (`IS NULL` fallback removed in `rls.sql`) |
+| **CI/CD workflow hardening** | `.github/workflows/ci.yml:19-86` | Replaced placeholder `echo` deploy/audit commands with Trivy FS scan, blocking `npm audit --audit-level=high`, GHCR build/push, and `kubectl` rollout + smoke-check rollback |
+
+### Latest Post-Remediation Verification Results
+- **Backend Integration Suite (`mvnw.cmd -B clean package`):** `Tests run: 13, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`, `24.031 s` on re-run after final edit).
+- **Frontend Tests & Build (`npm test --prefix frontend` & `npm run build --prefix frontend`):** `Test Files 1 passed (1)`, `Tests 6 passed (6)`, `tsc && vite build` succeeded (`0` exit code).
+- **Live Server Security Probes (`http://localhost:4000`):** `HealthV1=ok`, `HealthV2=ok`, `RegisterVendorOwner=403`, `UnauthLabel=401`, `OwnerLabel=200`, `CustEvents=403`, `CustDraftGet=404`, `CustDraftList=403`, `CustDraftSearchCount=0`, `OwnerDraftGet=200`, `CrossTenant=403`.
+
+> **Architectural Stack Note:** The backend remains **Java 21 / Spring Boot 3.4 / Hibernate** per prior repository implementation rather than Node.js / Express / Prisma. Elasticsearch 8 (full-text engine) and external RabbitMQ/SQS broker wiring remain outside the embedded JAR runtime.

@@ -41,6 +41,19 @@ public interface ProductRepository extends JpaRepository<Product, String> {
                                  @Param("q") String q,
                                  Pageable pageable);
 
+    @Query(value = "SELECT DISTINCT p.* FROM products p LEFT JOIN skus s ON s.product_id = p.id " +
+            "WHERE p.vendor_id = :vendorId AND p.deleted_at IS NULL " +
+            "AND (:status IS NULL OR p.status = :status) " +
+            "AND (to_tsvector('english', coalesce(p.name, '') || ' ' || coalesce(p.description, '')) @@ plainto_tsquery('english', :rawQuery) " +
+            "     OR LOWER(p.sku) LIKE :likeQ OR LOWER(s.sku_code) LIKE :likeQ) " +
+            "ORDER BY ts_rank(to_tsvector('english', coalesce(p.name, '') || ' ' || coalesce(p.description, '')), plainto_tsquery('english', :rawQuery)) DESC, p.created_at DESC " +
+            "LIMIT :lim", nativeQuery = true)
+    List<Product> searchProductsPostgresFts(@Param("vendorId") String vendorId,
+                                            @Param("status") String status,
+                                            @Param("rawQuery") String rawQuery,
+                                            @Param("likeQ") String likeQ,
+                                            @Param("lim") int limit);
+
     @Query("SELECT p FROM Product p WHERE (p.status = 'ARCHIVED' OR p.deletedAt IS NOT NULL) AND p.updatedAt < :cutoff")
     List<Product> findArchivableProducts(@Param("cutoff") Instant cutoff);
 }

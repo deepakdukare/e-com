@@ -1,11 +1,15 @@
 package com.commercecore.config;
 
 import com.commercecore.security.TenantContext;
+import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.sql.DataSource;
 import java.lang.reflect.Proxy;
@@ -15,13 +19,24 @@ import java.sql.SQLException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Binds PostgreSQL session parameter `app.current_tenant_id` on every acquired JDBC connection
- * so PostgreSQL Row-Level Security (RLS) policies in db/rls.sql are actively enforced per request.
+ * 1. Binds PostgreSQL session parameter `app.current_tenant_id` on every acquired JDBC connection
+ *    so PostgreSQL Row-Level Security (RLS) policies in db/rls.sql are actively enforced per request.
+ * 2. Routes `@Transactional(readOnly = true)` queries (such as Analytics & BI reads) to a dedicated
+ *    read-replica pool when `READ_REPLICA_URL` is configured.
  */
 @Configuration
-public class RlsDataSourceConfig implements BeanPostProcessor {
+public class RlsDataSourceConfig implements BeanPostProcessor, EnvironmentAware {
 
     private static final Logger log = LoggerFactory.getLogger(RlsDataSourceConfig.class);
+
+    private Environment environment;
+    private volatile DataSource readReplicaDataSource;
+    private final AtomicBoolean replicaInitialized = new AtomicBoolean(false);
+
+    @Override
+    public void setEnvironment(Environment environment) {
+        this.environment = environment;
+    }
 
     @Override
     public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
@@ -35,7 +50,8 @@ public class RlsDataSourceConfig implements BeanPostProcessor {
                 DataSource.class.getClassLoader(),
                 new Class<?>[]{DataSource.class},
                 (proxy, method, args) -> {
-                    Object result = method.invoke(target, args);
+                    DataSource delegate = selectDelegate(target, method.getName());
+                    Object result = method.invoke(delegate, args);
                     if ("getConnection".equals(method.getName()) && result instanceof Connection conn) {
                         if (!checkedDialect.get()) {
                             try {
@@ -55,6 +71,42 @@ public class RlsDataSourceConfig implements BeanPostProcessor {
                     return result;
                 }
         );
+    }
+
+    private DataSource selectDelegate(DataSource primary, String methodName) {
+        if (!"getConnection".equals(methodName) || !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            return primary;
+        }
+        DataSource replica = getOrInitReplica();
+        return replica != null ? replica : primary;
+    }
+
+    private DataSource getOrInitReplica() {
+        if (replicaInitialized.get()) {
+            return readReplicaDataSource;
+        }
+        synchronized (this) {
+            if (replicaInitialized.get()) {
+                return readReplicaDataSource;
+            }
+            if (environment != null) {
+                String replicaUrl = environment.getProperty("READ_REPLICA_URL", "");
+                if (!replicaUrl.isBlank()) {
+                    HikariDataSource ds = new HikariDataSource();
+                    ds.setJdbcUrl(replicaUrl.trim());
+                    ds.setUsername(environment.getProperty("PGUSER", "postgres"));
+                    ds.setPassword(environment.getProperty("PGPASSWORD", "postgres"));
+                    ds.setDriverClassName(environment.getProperty("spring.datasource.driver-class-name", "org.postgresql.Driver"));
+                    ds.setMinimumIdle(20);
+                    ds.setMaximumPoolSize(100);
+                    ds.setReadOnly(true);
+                    this.readReplicaDataSource = ds;
+                    log.info("Configured dedicated read-replica Hikari pool for readOnly transactions");
+                }
+            }
+            replicaInitialized.set(true);
+            return readReplicaDataSource;
+        }
     }
 
     static void bindTenantOnConnection(Connection conn, String tenantId) {

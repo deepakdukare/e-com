@@ -73,6 +73,10 @@ public class VendorController {
                 node.put("slug", c.getSlug());
                 node.put("parentId", c.getParentId());
                 node.put("description", c.getDescription());
+                node.put("_links", Map.of(
+                        "self", Map.of("href", "/api/v1/categories"),
+                        "collection", Map.of("href", "/api/v1/categories")
+                ));
                 node.put("children", new ArrayList<Map<String, Object>>());
                 nodes.put(c.getId(), node);
             }
@@ -88,14 +92,14 @@ public class VendorController {
                     tree.add(node);
                 }
             }
-            return Map.of("data", flat, "tree", tree);
+            return Map.of("data", flat.stream().map(this::toCategoryDto).toList(), "tree", tree);
         });
     }
 
     @PostMapping("/categories")
-    public ResponseEntity<Category> createCategory(@AuthenticationPrincipal AuthPrincipal user,
-                                                   @RequestBody Map<String, String> body,
-                                                   HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> createCategory(@AuthenticationPrincipal AuthPrincipal user,
+                                                              @RequestBody Map<String, String> body,
+                                                              HttpServletRequest request) {
         rbacGuard.requireAnyRole(user, UserRole.ADMIN, UserRole.VENDOR_OWNER);
         String name = body.get("name");
         String slug = body.get("slug");
@@ -103,6 +107,7 @@ public class VendorController {
             throw ApiException.badRequest("VALIDATION_ERROR", "name and slug are required");
         }
         String tenantId = user.tenantId() != null ? user.tenantId() : "platform";
+        rbacGuard.enforceTenantScope(user, tenantId);
         String parentId = body.get("parentId");
         if (parentId != null && !parentId.isBlank()) {
             Category parent = categoryRepo.findById(parentId.trim())
@@ -131,7 +136,7 @@ public class VendorController {
                 Map.of("id", c.getId(), "name", c.getName(), "slug", c.getSlug()),
                 user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(c);
+        return ResponseEntity.status(HttpStatus.CREATED).body(toCategoryDto(c));
     }
 
     @GetMapping("/vendors")
@@ -147,14 +152,14 @@ public class VendorController {
             } else {
                 list = List.of();
             }
-            return Map.of("data", list);
+            return Map.of("data", list.stream().map(this::toVendorDto).toList());
         });
     }
 
     @PostMapping("/vendors")
-    public ResponseEntity<Vendor> createVendor(@AuthenticationPrincipal AuthPrincipal user,
-                                               @RequestBody Map<String, Object> body,
-                                               HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> createVendor(@AuthenticationPrincipal AuthPrincipal user,
+                                                            @RequestBody Map<String, Object> body,
+                                                            HttpServletRequest request) {
         rbacGuard.requireAnyRole(user, UserRole.ADMIN);
         String name = body.get("name") != null ? String.valueOf(body.get("name")) : null;
         String slug = body.get("slug") != null ? String.valueOf(body.get("slug")) : null;
@@ -185,29 +190,32 @@ public class VendorController {
                 Map.of("id", v.getId(), "name", v.getName(), "slug", v.getSlug()),
                 user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(v);
+        return ResponseEntity.status(HttpStatus.CREATED).body(toVendorDto(v));
     }
 
     @GetMapping("/vendors/{id}")
-    public Vendor getVendor(@AuthenticationPrincipal AuthPrincipal user, @PathVariable String id) {
+    public Map<String, Object> getVendor(@AuthenticationPrincipal AuthPrincipal user, @PathVariable String id) {
         rbacGuard.enforceVendorScope(user, id, true);
-        return vendorRepo.findById(id).orElseThrow(() -> ApiException.notFound("Vendor not found"));
+        Vendor v = vendorRepo.findById(id).orElseThrow(() -> ApiException.notFound("Vendor not found"));
+        return toVendorDto(v);
     }
 
     @GetMapping("/vendors/{id}/warehouses")
     public Map<String, Object> listWarehouses(@AuthenticationPrincipal AuthPrincipal user, @PathVariable String id) {
         rbacGuard.enforceVendorScope(user, id, true);
-        return Map.of("data", warehouseRepo.findByVendorIdOrderByCreatedAtAsc(id));
+        return Map.of("data", warehouseRepo.findByVendorIdOrderByCreatedAtAsc(id).stream()
+                .map(this::toWarehouseDto).toList());
     }
 
     @PostMapping("/vendors/{id}/warehouses")
-    public ResponseEntity<Warehouse> createWarehouse(@AuthenticationPrincipal AuthPrincipal user,
-                                                     @PathVariable String id,
-                                                     @RequestBody Map<String, String> body,
-                                                     HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> createWarehouse(@AuthenticationPrincipal AuthPrincipal user,
+                                                               @PathVariable String id,
+                                                               @RequestBody Map<String, String> body,
+                                                               HttpServletRequest request) {
         rbacGuard.requirePermission(user, RbacGuard.INVENTORY_WRITE);
         rbacGuard.enforceVendorScope(user, id, false);
         Vendor v = vendorRepo.findById(id).orElseThrow(() -> ApiException.notFound("Vendor not found"));
+        rbacGuard.enforceTenantScope(user, v.getTenantId());
 
         String name = body.get("name");
         String code = body.get("code");
@@ -230,7 +238,60 @@ public class VendorController {
                 Map.of("id", w.getId(), "code", w.getCode(), "name", w.getName()),
                 user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(w);
+        return ResponseEntity.status(HttpStatus.CREATED).body(toWarehouseDto(w));
+    }
+
+    private Map<String, Object> toVendorDto(Vendor v) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", v.getId());
+        m.put("uuid", v.getUuid());
+        m.put("tenantId", v.getTenantId());
+        m.put("name", v.getName());
+        m.put("slug", v.getSlug());
+        m.put("email", v.getEmail());
+        m.put("status", v.getStatus());
+        m.put("settings", v.getSettings());
+        m.put("createdAt", v.getCreatedAt().toString());
+        m.put("_links", Map.of(
+                "self", Map.of("href", "/api/v1/vendors/" + v.getId()),
+                "products", Map.of("href", "/api/v1/vendors/" + v.getId() + "/products"),
+                "orders", Map.of("href", "/api/v1/vendors/" + v.getId() + "/orders"),
+                "warehouses", Map.of("href", "/api/v1/vendors/" + v.getId() + "/warehouses")
+        ));
+        return m;
+    }
+
+    private Map<String, Object> toWarehouseDto(Warehouse w) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", w.getId());
+        m.put("tenantId", w.getTenantId());
+        m.put("vendorId", w.getVendorId());
+        m.put("name", w.getName());
+        m.put("code", w.getCode());
+        m.put("location", w.getLocation());
+        m.put("active", w.isActive());
+        m.put("createdAt", w.getCreatedAt().toString());
+        m.put("_links", Map.of(
+                "self", Map.of("href", "/api/v1/vendors/" + w.getVendorId() + "/warehouses"),
+                "vendor", Map.of("href", "/api/v1/vendors/" + w.getVendorId()),
+                "inventory", Map.of("href", "/api/v1/inventory?warehouseId=" + w.getId())
+        ));
+        return m;
+    }
+
+    private Map<String, Object> toCategoryDto(Category c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", c.getId());
+        m.put("tenantId", c.getTenantId());
+        m.put("name", c.getName());
+        m.put("slug", c.getSlug());
+        m.put("parentId", c.getParentId());
+        m.put("description", c.getDescription());
+        m.put("_links", Map.of(
+                "self", Map.of("href", "/api/v1/categories"),
+                "collection", Map.of("href", "/api/v1/categories")
+        ));
+        return m;
     }
 
     @PostMapping("/vendors/{id}/users")

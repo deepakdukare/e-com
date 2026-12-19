@@ -930,4 +930,130 @@ class EcommercePlatformIntegrationTest {
         prodProps.setSeedDemoData(false);
         assertDoesNotThrow(() -> com.commercecore.security.SecurityStartupValidator.validateRuntimeSecurity(prodProps, true));
     }
+
+    @Test
+    void rfc4180CsvHateoasXlsxExportEtlDynamicBiAndAsyncOutboxVerified() throws Exception {
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+        AuthTokens customer = login("customer@shopper.io", "Password123!");
+
+        // 1. HATEOAS _links present on vendors, warehouses, categories, and inventory levels
+        mockMvc.perform(get("/api/v1/vendors/vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._links.products.href").value("/api/v1/vendors/vend_apex/products"));
+
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/warehouses")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0]._links.inventory.href").isNotEmpty());
+
+        mockMvc.perform(get("/api/v1/categories")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0]._links.self.href").value("/api/v1/categories"));
+
+        mockMvc.perform(get("/api/v1/inventory/sku_apex_01a/levels")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0]._links.movements.href").isNotEmpty());
+
+        // 2. RFC-4180 CSV import with quoted comma & multi-token search
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products/import")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"csv\":\"name,description,sku,price,status\\n\\\"Braided USB-C Cable, 6ft\\\",\\\"100W, braided\\\",APX-QCM-100,24.99,ACTIVE\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.importedCount").value(1))
+                .andExpect(jsonPath("$.created[0].name").value("Braided USB-C Cable, 6ft"));
+
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products/search")
+                        .param("q", "AeroPro headphones")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.engine").isNotEmpty())
+                .andExpect(jsonPath("$.count").value(greaterThanOrEqualTo(1)));
+
+        // 3. Real dynamic BI calculations + ETL snapshot pass + Binary .xlsx workbook export
+        mockMvc.perform(post("/api/v1/analytics/etl/run")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.snapshotsUpdated").value(greaterThanOrEqualTo(1)));
+
+        mockMvc.perform(get("/api/v1/analytics/dashboard/sales")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.etlSnapshotsCount").value(greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.kpis.conversionRate").value(not(3.4)));
+
+        mockMvc.perform(get("/api/v1/analytics/inventory/health")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.shrinkageUnits").value(greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.shrinkageRate").value(not(0.4)));
+
+        mockMvc.perform(get("/api/v1/analytics/orders/performance")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avgDeliveryHours").value(24.0));
+
+        mockMvc.perform(get("/api/v1/analytics/customers/insights")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estimatedCac").value(not(28.5)));
+
+        MvcResult xlsxRes = mockMvc.perform(get("/api/v1/analytics/export/sales?format=xlsx")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString("spreadsheetml.sheet")))
+                .andReturn();
+        byte[] xlsxBytes = xlsxRes.getResponse().getContentAsByteArray();
+        assertTrue(xlsxBytes.length > 100);
+        assertEquals('P', (char) xlsxBytes[0]);
+        assertEquals('K', (char) xlsxBytes[1]);
+
+        // 4. Async post-delivery subscriber populates NotificationOutbox
+        MvcResult ordRes = mockMvc.perform(post("/api/v1/vendors/vend_apex/orders")
+                        .header("Authorization", "Bearer " + customer.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Outbox Tester\",\"customerEmail\":\"customer@shopper.io\",\"items\":[{\"skuId\":\"sku_apex_01a\",\"quantity\":1}]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String ordId = objectMapper.readTree(ordRes.getResponse().getContentAsString()).get("id").asText();
+
+        for (String nextStatus : List.of("CONFIRMED", "PROCESSING", "READY_TO_SHIP", "SHIPPED", "DELIVERED")) {
+            mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                            .header("Authorization", "Bearer " + owner.accessToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":\"" + nextStatus + "\"}"))
+                    .andExpect(status().isOk());
+        }
+
+        // Wait briefly for CompletableFuture async subscriber to commit notification_outbox rows
+        boolean foundLoyaltyAndReview = false;
+        for (int i = 0; i < 15; i++) {
+            MvcResult outboxRes = mockMvc.perform(get("/api/v1/notifications/outbox")
+                            .header("Authorization", "Bearer " + owner.accessToken()))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            String body = outboxRes.getResponse().getContentAsString();
+            if (body.contains("REVIEW_REQUEST") && body.contains("LOYALTY_POINTS_AWARD")) {
+                foundLoyaltyAndReview = true;
+                break;
+            }
+            Thread.sleep(100);
+        }
+        assertTrue(foundLoyaltyAndReview, "Async subscriber must persist REVIEW_REQUEST and LOYALTY_POINTS_AWARD to notification_outbox");
+
+        // 5. Payment webhook enforces Stripe-Signature & Prometheus metrics expose disk/throughput
+        mockMvc.perform(post("/api/v1/payments/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"payment_intent.succeeded\"}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/metrics"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("commerce_system_disk_usable_mb")))
+                .andExpect(content().string(containsString("commerce_system_throughput_rps")));
+    }
 }

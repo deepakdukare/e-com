@@ -12,6 +12,7 @@ import java.util.Optional;
 
 public interface OrderRepository extends JpaRepository<Order, String> {
     Optional<Order> findByIdAndVendorId(String id, String vendorId);
+    Optional<Order> findByOrderNumber(String orderNumber);
     List<Order> findByVendorId(String vendorId);
 
     @Query("SELECT o FROM Order o WHERE o.vendorId = :vendorId " +

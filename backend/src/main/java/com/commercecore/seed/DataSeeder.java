@@ -5,6 +5,7 @@ import com.commercecore.domain.*;
 import com.commercecore.domain.Enums.*;
 import com.commercecore.repository.*;
 import com.commercecore.security.AesGcmEncryption;
+import com.commercecore.service.AnalyticsEtlService;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,6 +34,7 @@ public class DataSeeder implements ApplicationRunner {
     private final ShipmentRepository shipmentRepo;
     private final PasswordEncoder passwordEncoder;
     private final AesGcmEncryption encryption;
+    private final AnalyticsEtlService etlService;
 
     public DataSeeder(AppProperties props,
                       VendorRepository vendorRepo,
@@ -47,7 +49,8 @@ public class DataSeeder implements ApplicationRunner {
                       OrderRepository orderRepo,
                       ShipmentRepository shipmentRepo,
                       PasswordEncoder passwordEncoder,
-                      AesGcmEncryption encryption) {
+                      AesGcmEncryption encryption,
+                      AnalyticsEtlService etlService) {
         this.props = props;
         this.vendorRepo = vendorRepo;
         this.userRepo = userRepo;
@@ -62,12 +65,16 @@ public class DataSeeder implements ApplicationRunner {
         this.shipmentRepo = shipmentRepo;
         this.passwordEncoder = passwordEncoder;
         this.encryption = encryption;
+        this.etlService = etlService;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
         if (!props.isSeedDemoData() || vendorRepo.count() > 0) {
+            if (vendorRepo.count() > 0) {
+                etlService.runEtlAggregationPass();
+            }
             return;
         }
 
@@ -169,7 +176,8 @@ public class DataSeeder implements ApplicationRunner {
 
         movementRepo.saveAll(List.of(
                 makeMovement("mov_1", "tenant_apex", "vend_apex", s1a.getId(), whEast.getId(), MovementType.INBOUND, 90, 0, 90, "Initial warehouse receipt", "owner@apexelectronics.io"),
-                makeMovement("mov_2", "tenant_apex", "vend_apex", s1a.getId(), whEast.getId(), MovementType.OUTBOUND, 6, 90, 84, "Fulfilled retail orders", "warehouse@apexelectronics.io")
+                makeMovement("mov_2", "tenant_apex", "vend_apex", s1a.getId(), whEast.getId(), MovementType.OUTBOUND, 5, 90, 85, "Fulfilled retail orders", "warehouse@apexelectronics.io"),
+                makeMovement("mov_3", "tenant_apex", "vend_apex", s1a.getId(), whEast.getId(), MovementType.ADJUSTMENT, 1, 85, 84, "Cycle count shrinkage audit", "warehouse@apexelectronics.io")
         ));
 
         // 7. Seeded Orders & Shipments
@@ -208,6 +216,8 @@ public class DataSeeder implements ApplicationRunner {
         sh1.setShippedAt(Instant.now().minus(2, ChronoUnit.DAYS));
         sh1.setDeliveredAt(Instant.now().minus(1, ChronoUnit.DAYS));
         shipmentRepo.save(sh1);
+
+        etlService.runEtlAggregationPass();
     }
 
     private User makeUser(String id, String tenantId, String vendorId, String email, String hash,

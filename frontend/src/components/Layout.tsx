@@ -63,6 +63,38 @@ export function Layout({ children }: { children: ReactNode }) {
 
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileName, setProfileName] = useState(user?.name || '');
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [mfaVerifyCode, setMfaVerifyCode] = useState('');
+  const [mfaVerified, setMfaVerified] = useState(false);
+
+  const handleEnableMfa = async () => {
+    try {
+      const res = await apiRequest<{ mfaEnabled: boolean; secret: string; otpauthUri: string }>(
+        '/auth/mfa/enable',
+        { method: 'POST' }
+      );
+      setMfaSetup({ secret: res.secret, otpauthUri: res.otpauthUri });
+      setMfaVerified(false);
+      dispatch(showToast({ type: 'success', message: 'TOTP MFA enabled for your account' }));
+    } catch (err) {
+      dispatch(showToast({ type: 'error', message: (err as Error).message }));
+    }
+  };
+
+  const handleVerifyMfa = async () => {
+    try {
+      const res = await apiRequest<{ verified: boolean }>('/auth/mfa/verify', {
+        method: 'POST',
+        body: JSON.stringify({ code: mfaVerifyCode }),
+      });
+      if (res.verified) {
+        setMfaVerified(true);
+        dispatch(showToast({ type: 'success', message: 'TOTP MFA code verified' }));
+      }
+    } catch (err) {
+      dispatch(showToast({ type: 'error', message: (err as Error).message }));
+    }
+  };
 
   const handleCreateVendor = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -580,6 +612,45 @@ export function Layout({ children }: { children: ReactNode }) {
             </div>
             <div className="text-xs text-slate-400">
               Email: <span className="text-slate-200">{user?.email}</span>
+            </div>
+            <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-200">
+                  Two-Factor Auth (RFC 6238 TOTP)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleEnableMfa}
+                  className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30"
+                >
+                  {mfaSetup ? 'Regenerate MFA' : 'Enable MFA'}
+                </button>
+              </div>
+              {mfaSetup && (
+                <div className="space-y-2 text-[11px]">
+                  <div className="text-slate-400 break-all font-mono">
+                    Secret: <span className="text-amber-300">{mfaSetup.secret}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      value={mfaVerifyCode}
+                      onChange={(e) => setMfaVerifyCode(e.target.value)}
+                      placeholder="6-digit code"
+                      className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-xs text-white font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyMfa}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs"
+                    >
+                      Verify
+                    </button>
+                  </div>
+                  {mfaVerified && (
+                    <div className="text-emerald-400">MFA verification confirmed.</div>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button

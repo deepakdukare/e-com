@@ -46,6 +46,8 @@ public class ProductService {
     private final CacheService cacheService;
     private final DomainEventBus eventBus;
     private final ObjectMapper objectMapper;
+    private final javax.sql.DataSource dataSource;
+    private volatile Boolean postgresDialect;
 
     public ProductService(ProductRepository productRepository,
                           SkuRepository skuRepository,
@@ -55,7 +57,8 @@ public class ProductService {
                           RbacGuard rbacGuard,
                           CacheService cacheService,
                           DomainEventBus eventBus,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper,
+                          javax.sql.DataSource dataSource) {
         this.productRepository = productRepository;
         this.skuRepository = skuRepository;
         this.priceHistoryRepository = priceHistoryRepository;
@@ -65,6 +68,20 @@ public class ProductService {
         this.cacheService = cacheService;
         this.eventBus = eventBus;
         this.objectMapper = objectMapper;
+        this.dataSource = dataSource;
+    }
+
+    private boolean isPostgres() {
+        Boolean cached = this.postgresDialect;
+        if (cached != null) return cached;
+        boolean pg = false;
+        try (var conn = dataSource.getConnection()) {
+            String prodName = conn.getMetaData().getDatabaseProductName();
+            pg = prodName != null && prodName.toLowerCase().contains("postgresql");
+        } catch (Exception ignored) {
+        }
+        this.postgresDialect = pg;
+        return pg;
     }
 
     public Map<String, Object> listProducts(String vendorId, String cursor, int limit, String statusStr) {
@@ -106,9 +123,43 @@ public class ProductService {
     public Map<String, Object> searchProducts(String vendorId, String query, String statusStr, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 50));
         ProductStatus status = parseStatusOrNull(statusStr);
-        String qClean = query == null ? "" : query.trim().toLowerCase();
-        String likeParam = "%" + qClean + "%";
-        List<Product> found = productRepository.searchProducts(vendorId, status, likeParam, PageRequest.of(0, safeLimit));
+        String qRaw = query == null ? "" : query.trim();
+        String qClean = qRaw.toLowerCase();
+        String[] tokens = qClean.isEmpty() ? new String[0] : qClean.split("\\s+");
+
+        List<Product> found;
+        String searchEngine;
+        if (isPostgres() && !qRaw.isEmpty()) {
+            searchEngine = "postgres-tsvector-gin";
+            found = productRepository.searchProductsPostgresFts(
+                    vendorId, status != null ? status.name() : null, qRaw, "%" + qClean + "%", safeLimit);
+        } else if (tokens.length > 1) {
+            searchEngine = "multi-token-ranked";
+            List<Product> candidates = productRepository.searchProducts(vendorId, status, "%" + tokens[0] + "%", PageRequest.of(0, 200));
+            Map<String, List<Sku>> candSkus = groupSkus(candidates);
+            found = candidates.stream()
+                    .filter(p -> {
+                        StringBuilder corpus = new StringBuilder();
+                        corpus.append(p.getName() != null ? p.getName().toLowerCase() : "").append(' ')
+                              .append(p.getDescription() != null ? p.getDescription().toLowerCase() : "").append(' ')
+                              .append(p.getSku() != null ? p.getSku().toLowerCase() : "");
+                        for (Sku s : candSkus.getOrDefault(p.getId(), List.of())) {
+                            corpus.append(' ').append(s.getSkuCode().toLowerCase());
+                        }
+                        String haystack = corpus.toString();
+                        for (String t : tokens) {
+                            if (!haystack.contains(t)) return false;
+                        }
+                        return true;
+                    })
+                    .limit(safeLimit)
+                    .toList();
+        } else {
+            searchEngine = "sql-indexed-like";
+            String likeParam = "%" + qClean + "%";
+            found = productRepository.searchProducts(vendorId, status, likeParam, PageRequest.of(0, safeLimit));
+        }
+
         Map<String, List<Sku>> skusByProduct = groupSkus(found);
         List<Map<String, Object>> data = found.stream()
                 .map(p -> toProductDto(p, skusByProduct.getOrDefault(p.getId(), List.of())))
@@ -116,6 +167,7 @@ public class ProductService {
 
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("query", query == null ? "" : query);
+        res.put("engine", searchEngine);
         res.put("count", data.size());
         res.put("data", data);
         return res;
@@ -379,15 +431,16 @@ public class ProductService {
 
         List<Map<String, Object>> created = new ArrayList<>();
         List<Map<String, Object>> errors = new ArrayList<>();
-        String[] headers = Arrays.stream(lines[0].split(",")).map(s -> s.trim().toLowerCase()).toArray(String[]::new);
+        List<String> headerCols = parseCsvLine(lines[0]);
+        String[] headers = headerCols.stream().map(s -> s.trim().toLowerCase()).toArray(String[]::new);
 
         for (int i = 1; i < lines.length; i++) {
             String rawLine = lines[i].trim();
             if (rawLine.isEmpty()) continue;
-            String[] cols = rawLine.split(",");
+            List<String> cols = parseCsvLine(rawLine);
             Map<String, String> row = new HashMap<>();
-            for (int c = 0; c < Math.min(headers.length, cols.length); c++) {
-                row.put(headers[c], cols[c].trim().replaceAll("^\"|\"$", ""));
+            for (int c = 0; c < Math.min(headers.length, cols.size()); c++) {
+                row.put(headers[c], cols.get(c).trim());
             }
             try {
                 Map<String, Object> payload = new LinkedHashMap<>();
@@ -554,5 +607,37 @@ public class ProductService {
     private String csvEscape(String val) {
         if (val == null) return "";
         return "\"" + val.replace("\"", "\"\"") + "\"";
+    }
+
+    static List<String> parseCsvLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(ch);
+                }
+            } else {
+                if (ch == '"') {
+                    inQuotes = true;
+                } else if (ch == ',') {
+                    fields.add(current.toString());
+                    current.setLength(0);
+                } else {
+                    current.append(ch);
+                }
+            }
+        }
+        fields.add(current.toString());
+        return fields;
     }
 }

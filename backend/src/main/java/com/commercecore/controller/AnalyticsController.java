@@ -79,13 +79,26 @@ public class AnalyticsController {
     }
 
     @GetMapping("/export/{reportId}")
-    public ResponseEntity<String> exportReport(@AuthenticationPrincipal AuthPrincipal user,
+    public ResponseEntity<byte[]> exportReport(@AuthenticationPrincipal AuthPrincipal user,
                                                @PathVariable String reportId,
-                                               @RequestParam(required = false) String vendorId) {
+                                               @RequestParam(required = false) String vendorId,
+                                               @RequestParam(defaultValue = "csv") String format) {
+        if ("xlsx".equalsIgnoreCase(format) || "excel".equalsIgnoreCase(format)) {
+            byte[] xlsx = analyticsService.exportXlsxReport(user, reportId, vendorId);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"analytics-" + reportId + ".xlsx\"")
+                    .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    .body(xlsx);
+        }
         String csv = analyticsService.exportCsvReport(user, reportId, vendorId);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"analytics-" + reportId + ".csv\"")
                 .contentType(MediaType.parseMediaType("text/csv"))
-                .body(csv);
+                .body(csv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @PostMapping("/etl/run")
+    public Map<String, Object> refreshEtl(@AuthenticationPrincipal AuthPrincipal user) {
+        return analyticsService.triggerEtlRefresh(user);
     }
 }

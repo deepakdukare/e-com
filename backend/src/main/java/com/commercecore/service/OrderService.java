@@ -6,6 +6,7 @@ import com.commercecore.domain.Enums.ProductStatus;
 import com.commercecore.events.DomainEventBus;
 import com.commercecore.exception.ApiException;
 import com.commercecore.infrastructure.CacheService;
+import com.commercecore.infrastructure.ObjectStorageService;
 import com.commercecore.repository.*;
 import com.commercecore.security.AesGcmEncryption;
 import com.commercecore.security.AuthPrincipal;
@@ -48,6 +49,7 @@ public class OrderService {
     private final CacheService cacheService;
     private final DomainEventBus eventBus;
     private final ObjectMapper objectMapper;
+    private final ObjectStorageService objectStorage;
 
     public OrderService(OrderRepository orderRepo,
                         ShipmentRepository shipmentRepo,
@@ -60,7 +62,8 @@ public class OrderService {
                         RbacGuard rbacGuard,
                         CacheService cacheService,
                         DomainEventBus eventBus,
-                        ObjectMapper objectMapper) {
+                        ObjectMapper objectMapper,
+                        ObjectStorageService objectStorage) {
         this.orderRepo = orderRepo;
         this.shipmentRepo = shipmentRepo;
         this.skuRepo = skuRepo;
@@ -73,6 +76,7 @@ public class OrderService {
         this.cacheService = cacheService;
         this.eventBus = eventBus;
         this.objectMapper = objectMapper;
+        this.objectStorage = objectStorage;
     }
 
     @Transactional
@@ -342,6 +346,7 @@ public class OrderService {
         shipment.setStatus("SHIPPED");
         shipment.setShippedAt(Instant.now());
         shipmentRepo.save(shipment);
+        objectStorage.putTextObject(order.getTenantId(), "shipments/" + shipment.getId() + "/label.txt", formatLabel(shipment));
 
         order.setStatus(OrderStatus.SHIPPED);
         order.setUpdatedAt(Instant.now());
@@ -371,6 +376,12 @@ public class OrderService {
         if (user.isCustomer() && !user.sub().equals(order.getCustomerId())) {
             throw ApiException.forbidden("Cannot access another customer's shipping label");
         }
+        String label = formatLabel(s);
+        objectStorage.putTextObject(order.getTenantId(), "shipments/" + s.getId() + "/label.txt", label);
+        return label;
+    }
+
+    private String formatLabel(Shipment s) {
         return """
                 ================================================
                 COMMERCECORE ENTERPRISE SHIPPING LABEL

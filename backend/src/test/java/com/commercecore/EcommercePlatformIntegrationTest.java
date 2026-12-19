@@ -1157,6 +1157,24 @@ class EcommercePlatformIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.error.details").isArray());
+
+        // 5. Vendor & Category DTOs enforce required fields and email format
+        mockMvc.perform(post("/api/v1/categories")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"\",\"slug\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.details").isArray());
+
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+        mockMvc.perform(post("/api/v1/vendors")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Bad Vendor\",\"slug\":\"bad-vendor\",\"email\":\"invalid-email\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.details[0].field").value("email"));
     }
 
     @Test
@@ -1191,7 +1209,7 @@ class EcommercePlatformIntegrationTest {
                             .content("{\"refreshToken\":\"" + rt1 + "\"}"))
                     .andExpect(status().isUnauthorized());
 
-            // 3. mfaEnforcedRoles blocks non-MFA ADMIN login cleanly while allowing non-privileged Customer
+            // 3. mfaEnforcedRoles blocks non-MFA ADMIN & VENDOR_OWNER logins cleanly while allowing CUSTOMER
             appProperties.setMfaEnforcedRoles("ADMIN,VENDOR_OWNER");
             mockMvc.perform(post("/api/v1/auth/login")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -1200,11 +1218,121 @@ class EcommercePlatformIntegrationTest {
                     .andExpect(jsonPath("$.error.code").value("MFA_ENROLLMENT_REQUIRED"));
             mockMvc.perform(post("/api/v1/auth/login")
                             .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"owner@apexelectronics.io\",\"password\":\"Password123!\"}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("MFA_ENROLLMENT_REQUIRED"));
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"email\":\"customer@shopper.io\",\"password\":\"Password123!\"}"))
                     .andExpect(status().isOk());
+
+            // 4. Enrolled MFA VENDOR_OWNER must supply valid TOTP code under enforced profile policy
+            appProperties.setMfaEnforcedRoles("");
+            AuthTokens nordicTokens = login("owner@nordichome.io", "Password123!");
+            MvcResult mfaSetup = mockMvc.perform(post("/api/v1/auth/mfa/enable")
+                            .header("Authorization", "Bearer " + nordicTokens.accessToken()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.mfaEnabled").value(true))
+                    .andReturn();
+            String secret = objectMapper.readTree(mfaSetup.getResponse().getContentAsString()).get("secret").asText();
+
+            appProperties.setMfaEnforcedRoles("ADMIN,VENDOR_OWNER");
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"owner@nordichome.io\",\"password\":\"Password123!\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("MFA_REQUIRED"));
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"owner@nordichome.io\",\"password\":\"Password123!\",\"mfaCode\":\"000000\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("MFA_INVALID"));
+            String validCode = com.commercecore.security.MfaTotpHelper.currentCode(secret);
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"owner@nordichome.io\",\"password\":\"Password123!\",\"mfaCode\":\"" + validCode + "\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.accessToken").isNotEmpty());
         } finally {
             appProperties.setCookieSecure(origCookieSecure);
             appProperties.setMfaEnforcedRoles(origMfaRoles);
+            userRepository.findByEmailIgnoreCase("owner@nordichome.io").ifPresent(u -> {
+                u.setMfaEnabled(false);
+                u.setMfaSecret(null);
+                userRepository.save(u);
+            });
         }
+    }
+
+    @Test
+    void strictOrderStateMachineTransitionsAndFulfillmentRestockVerified() throws Exception {
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+        AuthTokens customer = login("customer@shopper.io", "Password123!");
+
+        var beforeLevel = inventoryLevelRepository.findBySkuIdAndWarehouseId("sku_apex_02a", "wh_apex_east").orElseThrow();
+        int startingQty = beforeLevel.getQuantity();
+
+        // 1. Create order -> PENDING (reserves 2 units)
+        MvcResult ordRes = mockMvc.perform(post("/api/v1/vendors/vend_apex/orders")
+                        .header("Authorization", "Bearer " + customer.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"FSM Tester\",\"customerEmail\":\"customer@shopper.io\",\"items\":[{\"skuId\":\"sku_apex_02a\",\"warehouseId\":\"wh_apex_east\",\"quantity\":2}]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String ordId = objectMapper.readTree(ordRes.getResponse().getContentAsString()).get("id").asText();
+
+        // 2. Reject unknown status string & skipped transition PENDING -> PROCESSING
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"NOT_A_REAL_STATE\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"PROCESSING\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+
+        // 3. PENDING -> FAILED (releases hold) -> CONFIRMED (re-reserves hold) -> PROCESSING -> READY_TO_SHIP -> CANCELLED (restocks + refunds!)
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"FAILED\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CONFIRMED\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"PROCESSING\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"READY_TO_SHIP\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CANCELLED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("REFUNDED"));
+
+        var afterCancelLevel = inventoryLevelRepository.findBySkuIdAndWarehouseId("sku_apex_02a", "wh_apex_east").orElseThrow();
+        assertEquals(startingQty, afterCancelLevel.getQuantity(), "READY_TO_SHIP -> CANCELLED must restock fulfilled quantity");
+
+        // 4. Terminal CANCELLED cannot transition to PENDING or CONFIRMED
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/orders/" + ordId + "/status")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CONFIRMED\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
     }
 }

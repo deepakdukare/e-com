@@ -11,6 +11,7 @@ import com.commercecore.infrastructure.RedisCacheClient;
 import com.commercecore.repository.AuditLogRepository;
 import com.commercecore.repository.NotificationOutboxRepository;
 import com.commercecore.security.SecurityStartupValidator;
+import com.commercecore.service.PaymentGatewayService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -171,5 +172,48 @@ class JavaStackLibrariesTest {
         seededProd.setCorsOrigins(base.getCorsOrigins());
         seededProd.setSeedDemoData(true);
         assertThrows(IllegalStateException.class, () -> SecurityStartupValidator.validateRuntimeSecurity(seededProd, true));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void stripePaymentGatewayCallsAuthorizeCaptureAndRefundEndpointsWithHttpClient() throws Exception {
+        java.net.http.HttpClient httpClient = mock(java.net.http.HttpClient.class);
+        java.net.http.HttpResponse<String> authResp = mock(java.net.http.HttpResponse.class);
+        java.net.http.HttpResponse<String> capResp = mock(java.net.http.HttpResponse.class);
+        java.net.http.HttpResponse<String> refResp = mock(java.net.http.HttpResponse.class);
+
+        when(authResp.statusCode()).thenReturn(200);
+        when(authResp.body()).thenReturn("{\"id\":\"pi_live_9001\"}");
+        when(capResp.statusCode()).thenReturn(200);
+        when(capResp.body()).thenReturn("{\"id\":\"pi_live_9001\",\"status\":\"succeeded\"}");
+        when(refResp.statusCode()).thenReturn(200);
+        when(refResp.body()).thenReturn("{\"id\":\"re_live_8001\"}");
+        when(httpClient.send(any(java.net.http.HttpRequest.class), any(java.net.http.HttpResponse.BodyHandler.class)))
+                .thenReturn(authResp, capResp, refResp);
+
+        PaymentGatewayService gateway = new PaymentGatewayService("sk_test_live_123", "", httpClient, new ObjectMapper());
+        assertEquals("stripe-live-api", gateway.getGatewayMode());
+
+        Map<String, Object> auth = gateway.authorize("ORD-PAY-1", new java.math.BigDecimal("42.50"), "tok_visa");
+        assertEquals("pi_live_9001", auth.get("transactionId"));
+        assertEquals("Stripe-PaymentIntents", auth.get("gateway"));
+
+        Map<String, Object> cap = gateway.capture("ORD-PAY-1", "pi_live_9001", new java.math.BigDecimal("42.50"));
+        assertEquals("SETTLED", cap.get("status"));
+        assertEquals("Stripe-PaymentIntents", cap.get("gateway"));
+
+        Map<String, Object> ref = gateway.refund("ORD-PAY-1", "pi_live_9001", new java.math.BigDecimal("42.50"));
+        assertEquals("REFUNDED", ref.get("status"));
+        assertEquals("re_live_8001", ref.get("refundId"));
+
+        ArgumentCaptor<java.net.http.HttpRequest> reqs = ArgumentCaptor.forClass(java.net.http.HttpRequest.class);
+        verify(httpClient, times(3)).send(reqs.capture(), any());
+        assertEquals("https://api.stripe.com/v1/payment_intents", reqs.getAllValues().get(0).uri().toString());
+        assertEquals("https://api.stripe.com/v1/payment_intents/pi_live_9001/capture", reqs.getAllValues().get(1).uri().toString());
+        assertEquals("https://api.stripe.com/v1/refunds", reqs.getAllValues().get(2).uri().toString());
+
+        PaymentGatewayService sandbox = new PaymentGatewayService("", "", httpClient, new ObjectMapper());
+        assertEquals("pci-delegated-sandbox", sandbox.getGatewayMode());
+        assertEquals("SETTLED", sandbox.capture("ORD-SANDBOX", null, new java.math.BigDecimal("10.00")).get("status"));
     }
 }

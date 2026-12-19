@@ -45,6 +45,9 @@ public class Order {
     @Column(name = "payment_status", nullable = false)
     private String paymentStatus = "PENDING";
 
+    @Column(name = "payment_transaction_id")
+    private String paymentTransactionId;
+
     @Column(name = "shipping_address", columnDefinition = "TEXT", nullable = false)
     private String shippingAddress = "{}";
 
@@ -82,6 +85,8 @@ public class Order {
     public void setTotalAmount(BigDecimal totalAmount) { this.totalAmount = totalAmount; }
     public String getPaymentStatus() { return paymentStatus; }
     public void setPaymentStatus(String paymentStatus) { this.paymentStatus = paymentStatus; }
+    public String getPaymentTransactionId() { return paymentTransactionId; }
+    public void setPaymentTransactionId(String paymentTransactionId) { this.paymentTransactionId = paymentTransactionId; }
     public String getShippingAddress() { return shippingAddress; }
     public void setShippingAddress(String shippingAddress) { this.shippingAddress = shippingAddress; }
     public String getNotes() { return notes; }

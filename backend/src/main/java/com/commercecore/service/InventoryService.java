@@ -263,6 +263,27 @@ public class InventoryService {
     }
 
     @Transactional
+    public void restockFulfilledStock(String skuId, String warehouseId, int quantity,
+                                      String referenceId, String reason, String actorEmail) {
+        if (quantity <= 0 || warehouseId == null || warehouseId.isBlank()) return;
+        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId).orElse(null);
+        if (level == null) return;
+        int prevQty = level.getQuantity();
+        level.setQuantity(prevQty + quantity);
+        if (level.getState() != InventoryState.DISCONTINUED) {
+            level.setState(computeState(level));
+        }
+        level.setUpdatedAt(Instant.now());
+        inventoryRepo.save(level);
+
+        Sku sku = skuRepo.findById(skuId).orElse(null);
+        if (sku != null) {
+            recordMovement(sku, warehouseId, null, MovementType.INBOUND, quantity,
+                    prevQty, level.getQuantity(), reason != null ? reason : "Order restock", referenceId, actorEmail);
+        }
+    }
+
+    @Transactional
     public Map<String, Object> transferStock(AuthPrincipal user, String skuId, String fromWarehouseId,
                                              String toWarehouseId, int quantity, String reason,
                                              String requestId, String ipAddress) {

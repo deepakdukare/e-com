@@ -43,7 +43,7 @@ public class OrderService {
     private final ProductRepository productRepo;
     private final VendorRepository vendorRepo;
     private final InventoryService inventoryService;
-    private final PaymentGatewayService paymentGateway;
+    private final PaymentGatewayClient paymentGateway;
     private final AesGcmEncryption encryption;
     private final RbacGuard rbacGuard;
     private final CacheService cacheService;
@@ -57,7 +57,7 @@ public class OrderService {
                         ProductRepository productRepo,
                         VendorRepository vendorRepo,
                         InventoryService inventoryService,
-                        PaymentGatewayService paymentGateway,
+                        PaymentGatewayClient paymentGateway,
                         AesGcmEncryption encryption,
                         RbacGuard rbacGuard,
                         CacheService cacheService,
@@ -173,6 +173,7 @@ public class OrderService {
         Map<String, Object> payment = paymentGateway.authorize(orderNumber, total,
                 body.get("paymentToken") != null ? String.valueOf(body.get("paymentToken")) : null);
         order.setPaymentStatus(String.valueOf(payment.get("status")));
+        order.setPaymentTransactionId(payment.get("transactionId") != null ? String.valueOf(payment.get("transactionId")) : null);
 
         String rawShipping = writeJsonSafe(body.get("shippingAddress"), "{}");
         order.setShippingAddress(encryption.encrypt(rawShipping));
@@ -229,28 +230,51 @@ public class OrderService {
                     "Cannot transition order from " + prevStatus + " to " + nextStatus);
         }
 
-        if (nextStatus == OrderStatus.PROCESSING) {
+        if (nextStatus == OrderStatus.CONFIRMED && prevStatus == OrderStatus.FAILED) {
+            for (OrderItem item : order.getItems()) {
+                String wh = inventoryService.findWarehouseWithStock(item.getSkuId(), item.getQuantity());
+                if (wh == null) {
+                    throw ApiException.badRequest("INSUFFICIENT_STOCK",
+                            "Insufficient stock to retry SKU " + item.getSkuCode());
+                }
+                inventoryService.internalReserve(item.getSkuId(), wh, item.getQuantity(), order.getId(),
+                        user.email(), user.sub(), requestId, ipAddress, false, null);
+            }
+        } else if (nextStatus == OrderStatus.PROCESSING) {
             for (OrderItem item : order.getItems()) {
                 String wh = findReservedWarehouse(item.getSkuId(), item.getQuantity());
                 if (wh != null) {
                     inventoryService.fulfillReservation(item.getSkuId(), wh, item.getQuantity(), order.getId(), user.email());
                 }
             }
-        } else if (nextStatus == OrderStatus.CANCELLED || nextStatus == OrderStatus.FAILED) {
-            if (prevStatus == OrderStatus.PENDING || prevStatus == OrderStatus.CONFIRMED || prevStatus == OrderStatus.READY_TO_SHIP) {
+        } else if (nextStatus == OrderStatus.CANCELLED || nextStatus == OrderStatus.FAILED || nextStatus == OrderStatus.RETURNED) {
+            if (prevStatus == OrderStatus.PENDING || prevStatus == OrderStatus.CONFIRMED) {
                 for (OrderItem item : order.getItems()) {
                     String wh = findReservedWarehouse(item.getSkuId(), item.getQuantity());
                     if (wh != null) {
                         inventoryService.releaseReservation(item.getSkuId(), wh, item.getQuantity(), order.getId(), user.email());
                     }
                 }
+            } else if (prevStatus == OrderStatus.READY_TO_SHIP || prevStatus == OrderStatus.SHIPPED || prevStatus == OrderStatus.DELIVERED) {
+                for (OrderItem item : order.getItems()) {
+                    String wh = inventoryService.findWarehouseWithStock(item.getSkuId(), 0);
+                    if (wh == null) {
+                        wh = inventoryService.getSkuLevels(user, item.getSkuId()).stream()
+                                .map(m -> String.valueOf(m.get("warehouseId")))
+                                .findFirst().orElse(null);
+                    }
+                    if (wh != null) {
+                        String restockReason = nextStatus == OrderStatus.RETURNED ? "Customer return restock" : "Cancelled fulfillment restock";
+                        inventoryService.restockFulfilledStock(item.getSkuId(), wh, item.getQuantity(), order.getId(), restockReason, user.email());
+                    }
+                }
             }
-            if (nextStatus == OrderStatus.CANCELLED) {
-                paymentGateway.refund(order.getOrderNumber(), order.getTotalAmount());
+            if (nextStatus == OrderStatus.CANCELLED || nextStatus == OrderStatus.RETURNED) {
+                paymentGateway.refund(order.getOrderNumber(), order.getPaymentTransactionId(), order.getTotalAmount());
                 order.setPaymentStatus("REFUNDED");
             }
         } else if (nextStatus == OrderStatus.DELIVERED) {
-            paymentGateway.capture(order.getOrderNumber(), order.getTotalAmount());
+            paymentGateway.capture(order.getOrderNumber(), order.getPaymentTransactionId(), order.getTotalAmount());
             order.setPaymentStatus("SETTLED");
             for (Shipment sh : order.getShipments()) {
                 sh.setStatus("DELIVERED");
@@ -302,7 +326,7 @@ public class OrderService {
                 inventoryService.releaseReservation(item.getSkuId(), wh, item.getQuantity(), order.getId(), user.email());
             }
         }
-        paymentGateway.refund(order.getOrderNumber(), order.getTotalAmount());
+        paymentGateway.refund(order.getOrderNumber(), order.getPaymentTransactionId(), order.getTotalAmount());
         order.setStatus(OrderStatus.CANCELLED);
         order.setPaymentStatus("REFUNDED");
         order.setUpdatedAt(Instant.now());

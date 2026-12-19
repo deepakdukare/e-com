@@ -21,6 +21,7 @@ public class AppProperties {
     private String redisHost = "";
     private int redisPort = 6379;
     private String redisPassword = "";
+    private boolean amqpEnabled = false;
 
     public String getJwtSecret() { return jwtSecret; }
     public void setJwtSecret(String jwtSecret) { this.jwtSecret = jwtSecret; }
@@ -63,4 +64,7 @@ public class AppProperties {
 
     public String getRedisPassword() { return redisPassword; }
     public void setRedisPassword(String redisPassword) { this.redisPassword = redisPassword; }
+
+    public boolean isAmqpEnabled() { return amqpEnabled; }
+    public void setAmqpEnabled(boolean amqpEnabled) { this.amqpEnabled = amqpEnabled; }
 }

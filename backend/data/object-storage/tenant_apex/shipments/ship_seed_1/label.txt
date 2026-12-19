@@ -1,0 +1,9 @@
+================================================
+COMMERCECORE ENTERPRISE SHIPPING LABEL
+================================================
+Shipment ID   : ship_seed_1
+Carrier       : FedEx Priority
+Tracking #    : FDX-99018273
+Status        : DELIVERED
+Shipped At    : 2026-12-16T17:34:02.570079Z
+================================================

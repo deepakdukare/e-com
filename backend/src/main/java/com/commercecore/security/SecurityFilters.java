@@ -2,7 +2,7 @@ package com.commercecore.security;
 
 import com.commercecore.config.AppProperties;
 import com.commercecore.infrastructure.MetricsRegistry;
-import com.commercecore.infrastructure.RedisRespClient;
+import com.commercecore.infrastructure.RedisCacheClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -28,7 +28,7 @@ public class SecurityFilters extends OncePerRequestFilter {
     private final MetricsRegistry metrics;
     private final ObjectMapper objectMapper;
     private final JwtKeyRing jwtKeyRing;
-    private final RedisRespClient redis;
+    private final RedisCacheClient redis;
     private final ConcurrentHashMap<String, WindowCounter> rateWindows = new ConcurrentHashMap<>();
 
     private record WindowCounter(long windowStartMs, AtomicInteger count) {}
@@ -37,7 +37,7 @@ public class SecurityFilters extends OncePerRequestFilter {
                            MetricsRegistry metrics,
                            ObjectMapper objectMapper,
                            JwtKeyRing jwtKeyRing,
-                           RedisRespClient redis) {
+                           RedisCacheClient redis) {
         this.props = props;
         this.metrics = metrics;
         this.objectMapper = objectMapper;

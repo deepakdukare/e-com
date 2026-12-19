@@ -129,7 +129,7 @@ public class InventoryService {
             expiryDate = Instant.parse(String.valueOf(body.get("expiryDate")));
         }
 
-        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseId(skuId, warehouseId)
+        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId)
                 .orElseGet(() -> createEmptyLevel(sku, wh));
 
         if (level.getState() == InventoryState.DISCONTINUED && !markDiscontinued) {
@@ -193,7 +193,7 @@ public class InventoryService {
             rbacGuard.enforceVendorScope(user, sku.getVendorId(), false);
             rbacGuard.enforceWarehouseScope(user, warehouseId);
         }
-        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseId(skuId, warehouseId)
+        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId)
                 .orElseThrow(() -> ApiException.badRequest("INSUFFICIENT_STOCK", "No stock found in warehouse " + warehouseId));
 
         if (level.getState() == InventoryState.DISCONTINUED) {
@@ -223,7 +223,7 @@ public class InventoryService {
 
     @Transactional
     public void releaseReservation(String skuId, String warehouseId, int quantity, String referenceId, String actorEmail) {
-        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseId(skuId, warehouseId).orElse(null);
+        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId).orElse(null);
         if (level == null || quantity <= 0) return;
         int releaseQty = Math.min(quantity, level.getReservedQuantity());
         int prevAvail = level.getQuantity() - level.getReservedQuantity();
@@ -243,7 +243,7 @@ public class InventoryService {
 
     @Transactional
     public void fulfillReservation(String skuId, String warehouseId, int quantity, String referenceId, String actorEmail) {
-        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseId(skuId, warehouseId).orElse(null);
+        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId).orElse(null);
         if (level == null || quantity <= 0) return;
         int prevQty = level.getQuantity();
         int deductReserved = Math.min(quantity, level.getReservedQuantity());
@@ -276,9 +276,27 @@ public class InventoryService {
         Sku sku = skuRepo.findById(skuId).orElseThrow(() -> ApiException.notFound("SKU not found"));
         rbacGuard.enforceVendorScope(user, sku.getVendorId(), false);
         rbacGuard.enforceWarehouseScope(user, fromWarehouseId);
+        rbacGuard.enforceWarehouseScope(user, toWarehouseId);
 
-        InventoryLevel src = inventoryRepo.findBySkuIdAndWarehouseId(skuId, fromWarehouseId)
-                .orElseThrow(() -> ApiException.notFound("Source warehouse stock not found"));
+        Warehouse destWh = warehouseRepo.findById(toWarehouseId)
+                .filter(w -> sku.getVendorId().equals(w.getVendorId()))
+                .orElseThrow(() -> ApiException.notFound("Destination warehouse not found"));
+
+        // Acquire row locks in deterministic warehouse ID order to prevent AB-BA deadlocks
+        InventoryLevel src;
+        InventoryLevel dest;
+        if (fromWarehouseId.compareTo(toWarehouseId) < 0) {
+            src = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, fromWarehouseId)
+                    .orElseThrow(() -> ApiException.notFound("Source warehouse stock not found"));
+            dest = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, toWarehouseId)
+                    .orElseGet(() -> createEmptyLevel(sku, destWh));
+        } else {
+            dest = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, toWarehouseId)
+                    .orElseGet(() -> createEmptyLevel(sku, destWh));
+            src = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, fromWarehouseId)
+                    .orElseThrow(() -> ApiException.notFound("Source warehouse stock not found"));
+        }
+
         if (src.getState() == InventoryState.DISCONTINUED) {
             throw ApiException.badRequest("ITEM_DISCONTINUED", "Cannot transfer DISCONTINUED stock");
         }
@@ -286,13 +304,6 @@ public class InventoryService {
         if (available < quantity) {
             throw ApiException.badRequest("INSUFFICIENT_STOCK", "Insufficient available stock for transfer");
         }
-
-        Warehouse destWh = warehouseRepo.findById(toWarehouseId)
-                .filter(w -> sku.getVendorId().equals(w.getVendorId()))
-                .orElseThrow(() -> ApiException.notFound("Destination warehouse not found"));
-
-        InventoryLevel dest = inventoryRepo.findBySkuIdAndWarehouseId(skuId, toWarehouseId)
-                .orElseGet(() -> createEmptyLevel(sku, destWh));
 
         int srcPrev = src.getQuantity();
         src.setQuantity(srcPrev - quantity);

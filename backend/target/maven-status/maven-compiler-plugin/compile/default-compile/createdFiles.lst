@@ -32,6 +32,7 @@ com\commercecore\security\TenantContext.class
 com\commercecore\service\OrderService$ReservedRef.class
 com\commercecore\domain\JwtSigningKey.class
 com\commercecore\domain\PriceHistory.class
+com\commercecore\infrastructure\RedisCacheClient.class
 com\commercecore\domain\Sku.class
 com\commercecore\domain\RefreshToken.class
 com\commercecore\domain\Enums$UserRole.class
@@ -65,6 +66,7 @@ com\commercecore\exception\NotFoundError.class
 com\commercecore\controller\InventoryController.class
 com\commercecore\service\AnalyticsEtlService$DayRollup.class
 com\commercecore\repository\ArchivedRecordRepository.class
+com\commercecore\config\AmqpMessagingConfig.class
 com\commercecore\repository\WarehouseRepository.class
 com\commercecore\exception\ValidationError.class
 com\commercecore\domain\Enums.class
@@ -86,7 +88,6 @@ com\commercecore\controller\VendorController.class
 com\commercecore\repository\ShipmentRepository.class
 com\commercecore\service\ProductService.class
 com\commercecore\service\ProductService$1.class
-com\commercecore\infrastructure\RedisRespClient.class
 com\commercecore\repository\OrderRepository.class
 com\commercecore\infrastructure\WebSocketGateway$ClientEntry.class
 com\commercecore\domain\Warehouse.class

@@ -20,8 +20,27 @@ spring:
   h2:
     console:
       enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 1500ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        auto-startup: ${RABBITMQ_ENABLED:false}
 
 management:
+  health:
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:false}
+    rabbit:
+      enabled: ${RABBITMQ_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -41,3 +60,4 @@ app:
   redis-host: ${REDIS_HOST:}
   redis-port: ${REDIS_PORT:6379}
   redis-password: ${REDIS_PASSWORD:}
+  amqp-enabled: ${RABBITMQ_ENABLED:false}

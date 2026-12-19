@@ -1056,4 +1056,62 @@ class EcommercePlatformIntegrationTest {
                 .andExpect(content().string(containsString("commerce_system_disk_usable_mb")))
                 .andExpect(content().string(containsString("commerce_system_throughput_rps")));
     }
+
+    @Autowired
+    private com.commercecore.repository.InventoryLevelRepository inventoryLevelRepository;
+
+    @Test
+    void concurrentInventoryReservePreventsOversellingAndTransferRbacEnforced() throws Exception {
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+        AuthTokens warehouseMgr = login("warehouse@apexelectronics.io", "Password123!");
+
+        // 1. WAREHOUSE_MANAGER assigned to wh_apex_east cannot transfer into unassigned wh_apex_west -> 403
+        mockMvc.perform(post("/api/v1/inventory/sku_apex_01a/transfer")
+                        .header("Authorization", "Bearer " + warehouseMgr.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromWarehouseId\":\"wh_apex_east\",\"toWarehouseId\":\"wh_apex_west\",\"quantity\":1,\"reason\":\"Unauthorized dest\"}"))
+                .andExpect(status().isForbidden());
+
+        // 2. Concurrent reserve probe against real Tomcat port (10 threads reserving 5 each against 18 qty)
+        var initial = inventoryLevelRepository.findBySkuIdAndWarehouseId("sku_apex_04a", "wh_apex_east").orElseThrow();
+        int initialAvail = initial.getQuantity() - initial.getReservedQuantity();
+        int expectedSuccesses = initialAvail / 5;
+
+        var http = java.net.http.HttpClient.newHttpClient();
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(10);
+        var startGate = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Integer>> futures = new java.util.ArrayList<>();
+
+        for (int i = 0; i < 10; i++) {
+            final int idx = i;
+            futures.add(executor.submit(() -> {
+                startGate.await(5, TimeUnit.SECONDS);
+                var req = java.net.http.HttpRequest.newBuilder()
+                        .uri(java.net.URI.create("http://localhost:" + port + "/api/v1/inventory/sku_apex_04a/reserve"))
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .header("Content-Type", "application/json")
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString(
+                                "{\"warehouseId\":\"wh_apex_east\",\"quantity\":5,\"referenceId\":\"conc-" + idx + "\"}"))
+                        .build();
+                return http.send(req, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode();
+            }));
+        }
+
+        startGate.countDown();
+        int okCount = 0;
+        int badReqCount = 0;
+        for (var f : futures) {
+            int code = f.get(15, TimeUnit.SECONDS);
+            if (code == 200) okCount++;
+            else if (code == 400) badReqCount++;
+            else fail("Unexpected concurrent HTTP status: " + code);
+        }
+        executor.shutdown();
+
+        var after = inventoryLevelRepository.findBySkuIdAndWarehouseId("sku_apex_04a", "wh_apex_east").orElseThrow();
+        assertEquals(expectedSuccesses, okCount, "Exactly floor(available/5) concurrent reserves should succeed");
+        assertEquals(10 - expectedSuccesses, badReqCount, "Excess concurrent reserves must fail with 400 INSUFFICIENT_STOCK");
+        assertTrue(after.getReservedQuantity() <= after.getQuantity(), "Reserved quantity must never exceed physical stock");
+        assertEquals(initial.getReservedQuantity() + (expectedSuccesses * 5), after.getReservedQuantity());
+    }
 }

@@ -2,7 +2,9 @@ package com.commercecore.repository;
 
 import com.commercecore.domain.Enums.InventoryState;
 import com.commercecore.domain.InventoryLevel;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.time.Instant;
@@ -11,6 +13,12 @@ import java.util.Optional;
 
 public interface InventoryLevelRepository extends JpaRepository<InventoryLevel, String> {
     Optional<InventoryLevel> findBySkuIdAndWarehouseId(String skuId, String warehouseId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT il FROM InventoryLevel il WHERE il.skuId = :skuId AND il.warehouseId = :warehouseId")
+    Optional<InventoryLevel> findBySkuIdAndWarehouseIdForUpdate(@Param("skuId") String skuId,
+                                                                  @Param("warehouseId") String warehouseId);
+
     List<InventoryLevel> findBySkuId(String skuId);
     List<InventoryLevel> findByVendorIdOrderByUpdatedAtDesc(String vendorId);
 

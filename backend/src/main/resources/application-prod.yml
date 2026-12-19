@@ -16,6 +16,27 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 1500ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        auto-startup: ${RABBITMQ_ENABLED:true}
+
+management:
+  health:
+    redis:
+      enabled: true
+    rabbit:
+      enabled: ${RABBITMQ_ENABLED:true}
 
 app:
   jwt-secret: ${JWT_ACCESS_SECRET:}
@@ -26,3 +47,4 @@ app:
   redis-host: ${REDIS_HOST:redis}
   redis-port: ${REDIS_PORT:6379}
   redis-password: ${REDIS_PASSWORD:}
+  amqp-enabled: ${RABBITMQ_ENABLED:true}

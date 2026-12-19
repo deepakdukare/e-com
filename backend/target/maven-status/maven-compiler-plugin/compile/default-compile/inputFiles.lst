@@ -1,3 +1,4 @@
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\config\AmqpMessagingConfig.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\config\AppProperties.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\config\RlsDataSourceConfig.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\config\SecurityConfig.java
@@ -42,7 +43,7 @@ C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\JsonLogLayout.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\MetricsRegistry.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\ObjectStorageService.java
-C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\RedisRespClient.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\RedisCacheClient.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\WebSocketGateway.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\infrastructure\XlsxWorkbookWriter.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\repository\AnalyticsSnapshotRepository.java

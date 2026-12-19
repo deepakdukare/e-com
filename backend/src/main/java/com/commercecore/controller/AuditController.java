@@ -76,6 +76,7 @@ public class AuditController {
                 "versions", List.of("v1", "v2"),
                 "timestamp", Instant.now().toString(),
                 "cacheMode", cacheService.getMode(),
+                "eventBusMode", eventBus.getBrokerMode(),
                 "storageMode", storageService.getBackendMode(),
                 "paymentMode", paymentGateway.getGatewayMode(),
                 "wsClients", webSocketGateway.getConnectedClientCount(),

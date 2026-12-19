@@ -15,10 +15,10 @@ public class CacheService {
     private record Entry<T>(T value, long expiresAtMs) {}
 
     private final Map<String, Entry<?>> store = new ConcurrentHashMap<>();
-    private final RedisRespClient redis;
+    private final RedisCacheClient redis;
     private final ObjectMapper objectMapper;
 
-    public CacheService(RedisRespClient redis, ObjectMapper objectMapper) {
+    public CacheService(RedisCacheClient redis, ObjectMapper objectMapper) {
         this.redis = redis;
         this.objectMapper = objectMapper;
     }
@@ -65,7 +65,7 @@ public class CacheService {
     }
 
     public String getMode() {
-        return redis.isActive() ? "redis-7" : "in-memory-lru";
+        return redis.isActive() ? "spring-data-redis-7" : "in-memory-lru";
     }
 
     public int size() {

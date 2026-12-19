@@ -1,0 +1,134 @@
+package com.commercecore;
+
+import com.commercecore.config.AmqpMessagingConfig;
+import com.commercecore.config.AppProperties;
+import com.commercecore.domain.NotificationOutbox;
+import com.commercecore.events.DomainEventBus;
+import com.commercecore.events.OrderEventAsyncSubscriber;
+import com.commercecore.infrastructure.CacheService;
+import com.commercecore.infrastructure.ObjectStorageService;
+import com.commercecore.infrastructure.RedisCacheClient;
+import com.commercecore.repository.AuditLogRepository;
+import com.commercecore.repository.NotificationOutboxRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectResponse;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+/**
+ * Unit tests verifying integration with official Java libraries:
+ * Spring Data Redis ({@link StringRedisTemplate}), Spring AMQP ({@link RabbitTemplate}),
+ * and AWS SDK for Java v2 ({@link S3Client}).
+ */
+class JavaStackLibrariesTest {
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void springDataRedisCacheAndRateLimitDelegationWorks() {
+        AppProperties props = new AppProperties();
+        props.setRedisHost("redis.internal");
+        props.setRedisPort(6379);
+
+        StringRedisTemplate template = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(template.opsForValue()).thenReturn(valueOps);
+        when(template.execute(any(RedisCallback.class))).thenAnswer(inv -> {
+            RedisConnection conn = mock(RedisConnection.class);
+            when(conn.ping()).thenReturn("PONG");
+            return ((RedisCallback<?>) inv.getArgument(0)).doInRedis(conn);
+        });
+        when(valueOps.get("cc:vendors:all")).thenReturn(null);
+        when(valueOps.increment("cc:rl:user:u1:100")).thenReturn(1L);
+
+        ObjectProvider<StringRedisTemplate> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(template);
+
+        RedisCacheClient redisClient = new RedisCacheClient(props, provider);
+        redisClient.probe();
+        assertTrue(redisClient.isActive());
+
+        CacheService cacheService = new CacheService(redisClient, new ObjectMapper());
+        assertEquals("spring-data-redis-7", cacheService.getMode());
+
+        AtomicInteger calls = new AtomicInteger();
+        Map<String, Object> computed = cacheService.getOrCompute("vendors:all", 60_000L, () -> {
+            calls.incrementAndGet();
+            return Map.of("count", 2);
+        });
+        assertEquals(2, computed.get("count"));
+        assertEquals(1, calls.get());
+        verify(valueOps).set(eq("cc:vendors:all"), contains("\"count\":2"), eq(Duration.ofSeconds(60)));
+
+        Optional<Integer> hitCount = redisClient.incrementWindow("cc:rl:user:u1:100", 60);
+        assertEquals(Optional.of(1), hitCount);
+        verify(template).expire("cc:rl:user:u1:100", Duration.ofSeconds(60));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void springAmqpPublishesAndConsumesOrderEvents() {
+        AppProperties props = new AppProperties();
+        props.setAmqpEnabled(true);
+
+        AuditLogRepository auditRepo = mock(AuditLogRepository.class);
+        NotificationOutboxRepository outboxRepo = mock(NotificationOutboxRepository.class);
+        RabbitTemplate rabbitTemplate = mock(RabbitTemplate.class);
+        ObjectProvider<RabbitTemplate> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(rabbitTemplate);
+
+        DomainEventBus bus = new DomainEventBus(auditRepo, new ObjectMapper(), provider, props);
+        assertEquals("spring-amqp-rabbitmq", bus.getBrokerMode());
+
+        DomainEventBus.DomainEvent emitted = bus.publishSimple(
+                "order.delivered",
+                "vend_apex",
+                "vend_apex",
+                Map.of("orderNumber", "ORD-AMQP-1", "customerId", "usr_cust", "loyaltyPointsAwarded", 25)
+        );
+        verify(rabbitTemplate).convertAndSend(AmqpMessagingConfig.EVENTS_EXCHANGE, "order.delivered", emitted);
+
+        OrderEventAsyncSubscriber subscriber = new OrderEventAsyncSubscriber(bus, outboxRepo, new ObjectMapper(), props);
+        subscriber.registerSubscribers();
+        subscriber.onAmqpOrderEvent(emitted);
+        verify(outboxRepo, times(2)).save(any(NotificationOutbox.class));
+    }
+
+    @Test
+    void awsSdkS3UploadsTenantObjectAndSetsBucketKey(@TempDir Path tempDir) {
+        S3Client s3Client = mock(S3Client.class);
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenReturn(PutObjectResponse.builder().eTag("etag-123").build());
+
+        ObjectStorageService storage = new ObjectStorageService(tempDir.toString(), "commercecore-prod-artifacts", s3Client);
+        assertEquals("aws-sdk-s3:commercecore-prod-artifacts", storage.getBackendMode());
+
+        String uri = storage.putTextObject("vend_apex", "labels/ORD-1.txt", "SHIP-LABEL-DATA");
+        assertEquals("s3://commercecore-prod-artifacts/vend_apex/labels/ORD-1.txt", uri);
+
+        ArgumentCaptor<PutObjectRequest> reqCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client).putObject(reqCaptor.capture(), any(RequestBody.class));
+        assertEquals("commercecore-prod-artifacts", reqCaptor.getValue().bucket());
+        assertEquals("vend_apex/labels/ORD-1.txt", reqCaptor.getValue().key());
+    }
+}

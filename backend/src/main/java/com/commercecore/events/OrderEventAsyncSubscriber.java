@@ -1,11 +1,15 @@
 package com.commercecore.events;
 
+import com.commercecore.config.AmqpMessagingConfig;
+import com.commercecore.config.AppProperties;
 import com.commercecore.domain.NotificationOutbox;
 import com.commercecore.repository.NotificationOutboxRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -24,18 +28,35 @@ public class OrderEventAsyncSubscriber {
     private final DomainEventBus eventBus;
     private final NotificationOutboxRepository outboxRepo;
     private final ObjectMapper objectMapper;
+    private final AppProperties appProperties;
 
     public OrderEventAsyncSubscriber(DomainEventBus eventBus,
                                      NotificationOutboxRepository outboxRepo,
                                      ObjectMapper objectMapper) {
+        this(eventBus, outboxRepo, objectMapper, null);
+    }
+
+    @Autowired
+    public OrderEventAsyncSubscriber(DomainEventBus eventBus,
+                                     NotificationOutboxRepository outboxRepo,
+                                     ObjectMapper objectMapper,
+                                     AppProperties appProperties) {
         this.eventBus = eventBus;
         this.outboxRepo = outboxRepo;
         this.objectMapper = objectMapper;
+        this.appProperties = appProperties;
     }
 
     @PostConstruct
     public void registerSubscribers() {
-        eventBus.subscribeAsync(this::handleEvent);
+        if (appProperties == null || !appProperties.isAmqpEnabled()) {
+            eventBus.subscribeAsync(this::handleEvent);
+        }
+    }
+
+    @RabbitListener(queues = AmqpMessagingConfig.ORDER_EVENTS_QUEUE, autoStartup = "${app.amqp-enabled:false}")
+    public void onAmqpOrderEvent(DomainEventBus.DomainEvent event) {
+        handleEvent(event);
     }
 
     private void handleEvent(DomainEventBus.DomainEvent event) {

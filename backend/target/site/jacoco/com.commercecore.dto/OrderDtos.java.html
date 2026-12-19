@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OrderDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.dto</a> &gt; <span class="el_source">OrderDtos.java</span></div><h1>OrderDtos.java</h1><pre class="source lang-java linenums">package com.commercecore.dto;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class OrderDtos {
+
+    private OrderDtos() {}
+
+<span class="fc" id="L19">    public record OrderItemRequest(</span>
+            @NotBlank(message = &quot;skuId is required&quot;)
+            String skuId,
+
+            @NotNull(message = &quot;quantity is required&quot;)
+            @Min(value = 1, message = &quot;quantity must be at least 1&quot;)
+            Integer quantity,
+
+            String warehouseId
+    ) {
+        public Map&lt;String, Object&gt; toServiceMap() {
+<span class="fc" id="L30">            Map&lt;String, Object&gt; map = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L31">            map.put(&quot;skuId&quot;, skuId);</span>
+<span class="fc" id="L32">            map.put(&quot;quantity&quot;, quantity);</span>
+<span class="fc bfc" id="L33" title="All 2 branches covered.">            if (warehouseId != null) map.put(&quot;warehouseId&quot;, warehouseId);</span>
+<span class="fc" id="L34">            return map;</span>
+        }
+    }
+
+<span class="fc" id="L38">    public record CreateOrderRequest(</span>
+            @Size(max = 120, message = &quot;customerName must be at most 120 characters&quot;)
+            String customerName,
+
+            @Email(message = &quot;customerEmail must be a valid email address&quot;)
+            String customerEmail,
+
+            String paymentToken,
+            Object shippingAddress,
+
+            @Size(max = 500, message = &quot;notes must be at most 500 characters&quot;)
+            String notes,
+
+            @NotEmpty(message = &quot;Order must contain at least one item&quot;)
+            @Valid
+            List&lt;OrderItemRequest&gt; items
+    ) {
+        public Map&lt;String, Object&gt; toServiceMap() {
+<span class="fc" id="L56">            Map&lt;String, Object&gt; map = new LinkedHashMap&lt;&gt;();</span>
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">            if (customerName != null) map.put(&quot;customerName&quot;, customerName);</span>
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">            if (customerEmail != null) map.put(&quot;customerEmail&quot;, customerEmail);</span>
+<span class="pc bpc" id="L59" title="1 of 2 branches missed.">            if (paymentToken != null) map.put(&quot;paymentToken&quot;, paymentToken);</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">            if (shippingAddress != null) map.put(&quot;shippingAddress&quot;, shippingAddress);</span>
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">            if (notes != null) map.put(&quot;notes&quot;, notes);</span>
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">            if (items != null) {</span>
+<span class="fc" id="L63">                map.put(&quot;items&quot;, items.stream().map(OrderItemRequest::toServiceMap).toList());</span>
+            }
+<span class="fc" id="L65">            return map;</span>
+        }
+    }
+
+<span class="fc" id="L69">    public record UpdateOrderStatusRequest(</span>
+            @NotBlank(message = &quot;status is required&quot;)
+            String status
+    ) {}
+
+<span class="fc" id="L74">    public record CreateShipmentRequest(</span>
+            @NotBlank(message = &quot;carrier is required&quot;)
+            @Size(max = 100, message = &quot;carrier must be at most 100 characters&quot;)
+            String carrier,
+
+            @Size(max = 100, message = &quot;trackingNumber must be at most 100 characters&quot;)
+            String trackingNumber
+    ) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

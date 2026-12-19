@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InventoryDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.dto</a> &gt; <span class="el_source">InventoryDtos.java</span></div><h1>InventoryDtos.java</h1><pre class="source lang-java linenums">package com.commercecore.dto;
+
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public final class InventoryDtos {
+
+    private InventoryDtos() {}
+
+<span class="fc" id="L15">    public record AdjustInventoryRequest(</span>
+            @NotBlank(message = &quot;warehouseId is required&quot;)
+            String warehouseId,
+
+            Integer delta,
+
+            @Min(value = 0, message = &quot;reorderPoint must be non-negative&quot;)
+            Integer reorderPoint,
+
+            Boolean markDiscontinued,
+            String expiryDate,
+            String type,
+
+            @Size(max = 250, message = &quot;reason must be at most 250 characters&quot;)
+            String reason
+    ) {
+        public Map&lt;String, Object&gt; toServiceMap() {
+<span class="fc" id="L32">            Map&lt;String, Object&gt; map = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L33">            map.put(&quot;warehouseId&quot;, warehouseId);</span>
+<span class="pc bpc" id="L34" title="1 of 2 branches missed.">            map.put(&quot;delta&quot;, delta != null ? delta : 0);</span>
+<span class="pc bpc" id="L35" title="1 of 2 branches missed.">            if (reorderPoint != null) map.put(&quot;reorderPoint&quot;, reorderPoint);</span>
+<span class="pc bpc" id="L36" title="1 of 2 branches missed.">            if (markDiscontinued != null) map.put(&quot;markDiscontinued&quot;, markDiscontinued);</span>
+<span class="pc bpc" id="L37" title="1 of 2 branches missed.">            if (expiryDate != null) map.put(&quot;expiryDate&quot;, expiryDate);</span>
+<span class="pc bpc" id="L38" title="1 of 2 branches missed.">            if (type != null) map.put(&quot;type&quot;, type);</span>
+<span class="pc bpc" id="L39" title="1 of 2 branches missed.">            if (reason != null) map.put(&quot;reason&quot;, reason);</span>
+<span class="fc" id="L40">            return map;</span>
+        }
+    }
+
+<span class="fc" id="L44">    public record ReserveInventoryRequest(</span>
+            @NotBlank(message = &quot;warehouseId is required&quot;)
+            String warehouseId,
+
+            @NotNull(message = &quot;quantity is required&quot;)
+            @Min(value = 1, message = &quot;quantity must be at least 1&quot;)
+            Integer quantity,
+
+            String referenceId
+    ) {}
+
+<span class="fc" id="L55">    public record TransferInventoryRequest(</span>
+            @NotBlank(message = &quot;fromWarehouseId is required&quot;)
+            String fromWarehouseId,
+
+            @NotBlank(message = &quot;toWarehouseId is required&quot;)
+            String toWarehouseId,
+
+            @NotNull(message = &quot;quantity is required&quot;)
+            @Min(value = 1, message = &quot;quantity must be at least 1&quot;)
+            Integer quantity,
+
+            @Size(max = 250, message = &quot;reason must be at most 250 characters&quot;)
+            String reason
+    ) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.dto</a> &gt; <span class="el_source">AuthDtos.java</span></div><h1>AuthDtos.java</h1><pre class="source lang-java linenums">package com.commercecore.dto;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class AuthDtos {
+
+    private AuthDtos() {}
+
+<span class="fc" id="L15">    public record LoginRequest(</span>
+            @NotBlank(message = &quot;Email is required&quot;)
+            @Email(message = &quot;Email must be valid&quot;)
+            String email,
+
+            @NotBlank(message = &quot;Password is required&quot;)
+            String password,
+
+            String mfaCode
+    ) {}
+
+<span class="fc" id="L26">    public record RegisterRequest(</span>
+            @NotBlank(message = &quot;Name is required&quot;)
+            @Size(max = 120, message = &quot;Name must be at most 120 characters&quot;)
+            String name,
+
+            @NotBlank(message = &quot;Email is required&quot;)
+            @Email(message = &quot;Email must be valid&quot;)
+            String email,
+
+            @NotBlank(message = &quot;Password is required&quot;)
+            @Size(min = 6, max = 128, message = &quot;Password must be 6-128 characters&quot;)
+            String password,
+
+            String role,
+            String vendorId
+    ) {}
+
+<span class="fc" id="L43">    public record RefreshRequest(String refreshToken) {}</span>
+
+<span class="nc" id="L45">    public record LogoutRequest(String refreshToken) {}</span>
+
+<span class="fc" id="L47">    public record UpdateProfileRequest(</span>
+            @NotBlank(message = &quot;Name is required&quot;)
+            @Size(max = 120, message = &quot;Name must be at most 120 characters&quot;)
+            String name
+    ) {}
+
+<span class="nc" id="L53">    public record MfaVerifyRequest(</span>
+            @NotBlank(message = &quot;MFA code is required&quot;)
+            String code
+    ) {}
+
+<span class="fc" id="L58">    public record ProvisionVendorUserRequest(</span>
+            @NotBlank(message = &quot;Name is required&quot;)
+            @Size(max = 120, message = &quot;Name must be at most 120 characters&quot;)
+            String name,
+
+            @NotBlank(message = &quot;Email is required&quot;)
+            @Email(message = &quot;Email must be valid&quot;)
+            String email,
+
+            @NotBlank(message = &quot;Password is required&quot;)
+            @Size(min = 8, max = 128, message = &quot;Password must be 8-128 characters&quot;)
+            String password,
+
+            String role,
+            List&lt;String&gt; assignedWarehouseIds
+    ) {
+        public Map&lt;String, Object&gt; toServiceMap() {
+<span class="fc" id="L75">            Map&lt;String, Object&gt; map = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L76">            map.put(&quot;name&quot;, name);</span>
+<span class="fc" id="L77">            map.put(&quot;email&quot;, email);</span>
+<span class="fc" id="L78">            map.put(&quot;password&quot;, password);</span>
+<span class="pc bpc" id="L79" title="1 of 2 branches missed.">            if (role != null) map.put(&quot;role&quot;, role);</span>
+<span class="pc bpc" id="L80" title="1 of 2 branches missed.">            if (assignedWarehouseIds != null) map.put(&quot;assignedWarehouseIds&quot;, assignedWarehouseIds);</span>
+<span class="fc" id="L81">            return map;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

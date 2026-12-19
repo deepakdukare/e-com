@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonLogLayout.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.infrastructure</a> &gt; <span class="el_source">JsonLogLayout.java</span></div><h1>JsonLogLayout.java</h1><pre class="source lang-java linenums">package com.commercecore.infrastructure;
+
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.LayoutBase;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Valid JSON-lines Logback layout for ELK Stack / Logstash structured log ingestion.
+ */
+<span class="fc" id="L15">public class JsonLogLayout extends LayoutBase&lt;ILoggingEvent&gt; {</span>
+
+<span class="fc" id="L17">    private static final ObjectMapper MAPPER = new ObjectMapper();</span>
+
+    @Override
+    public String doLayout(ILoggingEvent event) {
+<span class="fc" id="L21">        Map&lt;String, Object&gt; record = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L22">        record.put(&quot;timestamp&quot;, Instant.ofEpochMilli(event.getTimeStamp()).toString());</span>
+<span class="fc" id="L23">        record.put(&quot;level&quot;, event.getLevel().toString());</span>
+<span class="fc" id="L24">        record.put(&quot;service&quot;, &quot;ecommerce-inventory-platform&quot;);</span>
+<span class="fc" id="L25">        record.put(&quot;thread&quot;, event.getThreadName());</span>
+<span class="fc" id="L26">        record.put(&quot;logger&quot;, event.getLoggerName());</span>
+<span class="pc bpc" id="L27" title="1 of 2 branches missed.">        String reqId = event.getMDCPropertyMap() != null</span>
+<span class="fc" id="L28">                ? event.getMDCPropertyMap().getOrDefault(&quot;requestId&quot;, &quot;none&quot;)</span>
+<span class="pc" id="L29">                : &quot;none&quot;;</span>
+<span class="fc" id="L30">        record.put(&quot;requestId&quot;, reqId);</span>
+<span class="fc" id="L31">        record.put(&quot;message&quot;, event.getFormattedMessage());</span>
+<span class="fc bfc" id="L32" title="All 2 branches covered.">        if (event.getThrowableProxy() != null) {</span>
+<span class="fc" id="L33">            record.put(&quot;exception&quot;, ThrowableProxyUtil.asString(event.getThrowableProxy()));</span>
+        }
+        try {
+<span class="fc" id="L36">            return MAPPER.writeValueAsString(record) + &quot;\n&quot;;</span>
+<span class="nc" id="L37">        } catch (Exception e) {</span>
+<span class="nc" id="L38">            return &quot;{\&quot;level\&quot;:\&quot;ERROR\&quot;,\&quot;message\&quot;:\&quot;Log serialization failed\&quot;}\n&quot;;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

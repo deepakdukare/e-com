@@ -1,0 +1,510 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InventoryService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.service</a> &gt; <span class="el_source">InventoryService.java</span></div><h1>InventoryService.java</h1><pre class="source lang-java linenums">package com.commercecore.service;
+
+import com.commercecore.domain.Enums.InventoryState;
+import com.commercecore.domain.Enums.MovementType;
+import com.commercecore.domain.InventoryLevel;
+import com.commercecore.domain.Product;
+import com.commercecore.domain.Sku;
+import com.commercecore.domain.StockMovement;
+import com.commercecore.domain.Warehouse;
+import com.commercecore.events.DomainEventBus;
+import com.commercecore.exception.ApiException;
+import com.commercecore.infrastructure.CacheService;
+import com.commercecore.repository.InventoryLevelRepository;
+import com.commercecore.repository.ProductRepository;
+import com.commercecore.repository.SkuRepository;
+import com.commercecore.repository.StockMovementRepository;
+import com.commercecore.repository.WarehouseRepository;
+import com.commercecore.security.AuthPrincipal;
+import com.commercecore.security.RbacGuard;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+@Service
+public class InventoryService {
+
+    private final InventoryLevelRepository inventoryRepo;
+    private final StockMovementRepository movementRepo;
+    private final SkuRepository skuRepo;
+    private final ProductRepository productRepo;
+    private final WarehouseRepository warehouseRepo;
+    private final RbacGuard rbacGuard;
+    private final DomainEventBus eventBus;
+    private final CacheService cacheService;
+
+    public InventoryService(InventoryLevelRepository inventoryRepo,
+                            StockMovementRepository movementRepo,
+                            SkuRepository skuRepo,
+                            ProductRepository productRepo,
+                            WarehouseRepository warehouseRepo,
+                            RbacGuard rbacGuard,
+                            DomainEventBus eventBus) {
+<span class="nc" id="L48">        this(inventoryRepo, movementRepo, skuRepo, productRepo, warehouseRepo, rbacGuard, eventBus, null);</span>
+<span class="nc" id="L49">    }</span>
+
+    @Autowired
+    public InventoryService(InventoryLevelRepository inventoryRepo,
+                            StockMovementRepository movementRepo,
+                            SkuRepository skuRepo,
+                            ProductRepository productRepo,
+                            WarehouseRepository warehouseRepo,
+                            RbacGuard rbacGuard,
+                            DomainEventBus eventBus,
+<span class="fc" id="L59">                            CacheService cacheService) {</span>
+<span class="fc" id="L60">        this.inventoryRepo = inventoryRepo;</span>
+<span class="fc" id="L61">        this.movementRepo = movementRepo;</span>
+<span class="fc" id="L62">        this.skuRepo = skuRepo;</span>
+<span class="fc" id="L63">        this.productRepo = productRepo;</span>
+<span class="fc" id="L64">        this.warehouseRepo = warehouseRepo;</span>
+<span class="fc" id="L65">        this.rbacGuard = rbacGuard;</span>
+<span class="fc" id="L66">        this.eventBus = eventBus;</span>
+<span class="fc" id="L67">        this.cacheService = cacheService;</span>
+<span class="fc" id="L68">    }</span>
+
+    private void invalidateAnalyticsCache() {
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">        if (cacheService != null) {</span>
+<span class="fc" id="L72">            cacheService.invalidatePrefix(&quot;analytics:&quot;);</span>
+        }
+<span class="fc" id="L74">    }</span>
+
+    public List&lt;Map&lt;String, Object&gt;&gt; listLevels(AuthPrincipal user, String vendorId, String warehouseId, String stateStr) {
+<span class="nc" id="L77">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_READ);</span>
+<span class="nc bnc" id="L78" title="All 2 branches missed.">        String effectiveVendor = user.isAdmin() ? vendorId : user.vendorId();</span>
+<span class="nc" id="L79">        InventoryState state = null;</span>
+<span class="nc bnc" id="L80" title="All 4 branches missed.">        if (stateStr != null &amp;&amp; !stateStr.isBlank()) {</span>
+            try {
+<span class="nc" id="L82">                state = InventoryState.valueOf(stateStr.trim().toUpperCase());</span>
+<span class="nc" id="L83">            } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L84">                throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Invalid inventory state: &quot; + stateStr);</span>
+<span class="nc" id="L85">            }</span>
+        }
+<span class="nc" id="L87">        List&lt;InventoryLevel&gt; levels = inventoryRepo.filterLevels(effectiveVendor, blankToNull(warehouseId), state);</span>
+<span class="nc" id="L88">        return enrichLevels(levels);</span>
+    }
+
+    public List&lt;Map&lt;String, Object&gt;&gt; getSkuLevels(AuthPrincipal user, String skuId) {
+<span class="fc" id="L92">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_READ);</span>
+<span class="pc" id="L93">        Sku sku = skuRepo.findById(skuId).orElseThrow(() -&gt; ApiException.notFound(&quot;SKU not found&quot;));</span>
+<span class="fc" id="L94">        rbacGuard.enforceVendorScope(user, sku.getVendorId(), true);</span>
+<span class="fc" id="L95">        return enrichLevels(inventoryRepo.findBySkuId(skuId));</span>
+    }
+
+    public List&lt;Map&lt;String, Object&gt;&gt; getAlerts(AuthPrincipal user, String vendorId) {
+<span class="fc" id="L99">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_READ);</span>
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">        String effectiveVendor = user.isAdmin() ? blankToNull(vendorId) : user.vendorId();</span>
+<span class="fc" id="L101">        Instant expiryCutoff = Instant.now().plus(30, ChronoUnit.DAYS);</span>
+<span class="fc" id="L102">        List&lt;InventoryLevel&gt; alerts = inventoryRepo.findAlerts(effectiveVendor, expiryCutoff);</span>
+<span class="fc" id="L103">        List&lt;Map&lt;String, Object&gt;&gt; enriched = enrichLevels(alerts);</span>
+<span class="fc" id="L104">        Instant now = Instant.now();</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        for (int i = 0; i &lt; alerts.size(); i++) {</span>
+<span class="fc" id="L106">            InventoryLevel il = alerts.get(i);</span>
+<span class="fc" id="L107">            String alertType = &quot;LOW_STOCK&quot;;</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">            if (il.getState() == InventoryState.OUT_OF_STOCK) {</span>
+<span class="fc" id="L109">                alertType = &quot;OUT_OF_STOCK&quot;;</span>
+<span class="pc bpc" id="L110" title="2 of 6 branches missed.">            } else if (il.getExpiryDate() != null &amp;&amp; !il.getExpiryDate().isAfter(expiryCutoff) &amp;&amp; il.getQuantity() &gt; 0) {</span>
+<span class="pc bpc" id="L111" title="1 of 2 branches missed.">                alertType = il.getExpiryDate().isBefore(now) ? &quot;EXPIRED&quot; : &quot;EXPIRING_SOON&quot;;</span>
+            }
+<span class="fc" id="L113">            enriched.get(i).put(&quot;alertType&quot;, alertType);</span>
+        }
+<span class="fc" id="L115">        return enriched;</span>
+    }
+
+    public List&lt;StockMovement&gt; getMovements(AuthPrincipal user, String skuId, String warehouseId, String typeStr, int limit) {
+<span class="nc" id="L119">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_READ);</span>
+<span class="nc" id="L120">        Sku sku = skuRepo.findById(skuId).orElseThrow(() -&gt; ApiException.notFound(&quot;SKU not found&quot;));</span>
+<span class="nc" id="L121">        rbacGuard.enforceVendorScope(user, sku.getVendorId(), true);</span>
+<span class="nc" id="L122">        MovementType type = null;</span>
+<span class="nc bnc" id="L123" title="All 4 branches missed.">        if (typeStr != null &amp;&amp; !typeStr.isBlank()) {</span>
+<span class="nc" id="L124">            type = MovementType.valueOf(typeStr.trim().toUpperCase());</span>
+        }
+<span class="nc" id="L126">        return movementRepo.findMovements(skuId, blankToNull(warehouseId), type, PageRequest.of(0, Math.max(1, Math.min(limit, 200))));</span>
+    }
+
+    @Transactional
+    public Map&lt;String, Object&gt; adjustStock(AuthPrincipal user, String skuId, Map&lt;String, Object&gt; body,
+                                           String requestId, String ipAddress) {
+<span class="fc" id="L132">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_WRITE);</span>
+<span class="pc" id="L133">        Sku sku = skuRepo.findById(skuId).orElseThrow(() -&gt; ApiException.notFound(&quot;SKU not found&quot;));</span>
+<span class="fc" id="L134">        rbacGuard.enforceVendorScope(user, sku.getVendorId(), false);</span>
+
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">        String warehouseId = body.get(&quot;warehouseId&quot;) != null ? String.valueOf(body.get(&quot;warehouseId&quot;)) : null;</span>
+<span class="pc bpc" id="L137" title="2 of 4 branches missed.">        if (warehouseId == null || warehouseId.isBlank()) {</span>
+<span class="nc" id="L138">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;warehouseId is required&quot;);</span>
+        }
+<span class="fc" id="L140">        rbacGuard.enforceWarehouseScope(user, warehouseId);</span>
+<span class="fc" id="L141">        Warehouse wh = warehouseRepo.findById(warehouseId)</span>
+<span class="fc" id="L142">                .filter(w -&gt; sku.getVendorId().equals(w.getVendorId()))</span>
+<span class="pc" id="L143">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Warehouse not found for vendor&quot;));</span>
+
+<span class="pc bpc" id="L145" title="1 of 2 branches missed.">        int delta = body.get(&quot;delta&quot;) instanceof Number n ? n.intValue() : 0;</span>
+<span class="fc" id="L146">        boolean markDiscontinued = Boolean.TRUE.equals(body.get(&quot;markDiscontinued&quot;));</span>
+<span class="pc bpc" id="L147" title="1 of 2 branches missed.">        Integer reorderPoint = body.get(&quot;reorderPoint&quot;) instanceof Number n ? n.intValue() : null;</span>
+<span class="pc bpc" id="L148" title="1 of 2 branches missed.">        String reason = body.get(&quot;reason&quot;) != null ? String.valueOf(body.get(&quot;reason&quot;)) : &quot;Manual adjustment&quot;;</span>
+<span class="fc" id="L149">        Instant expiryDate = null;</span>
+<span class="pc bpc" id="L150" title="3 of 4 branches missed.">        if (body.get(&quot;expiryDate&quot;) != null &amp;&amp; !String.valueOf(body.get(&quot;expiryDate&quot;)).isBlank()) {</span>
+<span class="nc" id="L151">            expiryDate = Instant.parse(String.valueOf(body.get(&quot;expiryDate&quot;)));</span>
+        }
+
+<span class="fc" id="L154">        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId)</span>
+<span class="pc" id="L155">                .orElseGet(() -&gt; createEmptyLevel(sku, wh));</span>
+
+<span class="pc bpc" id="L157" title="3 of 4 branches missed.">        if (level.getState() == InventoryState.DISCONTINUED &amp;&amp; !markDiscontinued) {</span>
+<span class="nc" id="L158">            throw ApiException.badRequest(&quot;ITEM_DISCONTINUED&quot;, &quot;Cannot adjust inventory for a DISCONTINUED item&quot;);</span>
+        }
+
+<span class="fc" id="L161">        int prevQty = level.getQuantity();</span>
+<span class="fc" id="L162">        int nextQty = prevQty + delta;</span>
+<span class="pc bpc" id="L163" title="1 of 2 branches missed.">        if (nextQty &lt; level.getReservedQuantity()) {</span>
+<span class="nc" id="L164">            throw ApiException.badRequest(&quot;INVALID_QUANTITY&quot;,</span>
+<span class="nc" id="L165">                    &quot;Quantity (&quot; + nextQty + &quot;) cannot be below reserved quantity (&quot; + level.getReservedQuantity() + &quot;)&quot;);</span>
+        }
+
+<span class="fc" id="L168">        level.setQuantity(nextQty);</span>
+<span class="pc bpc" id="L169" title="3 of 4 branches missed.">        if (reorderPoint != null &amp;&amp; reorderPoint &gt;= 0) {</span>
+<span class="nc" id="L170">            level.setReorderPoint(reorderPoint);</span>
+        }
+<span class="pc bpc" id="L172" title="1 of 2 branches missed.">        if (expiryDate != null) {</span>
+<span class="nc" id="L173">            level.setExpiryDate(expiryDate);</span>
+        }
+<span class="pc bpc" id="L175" title="1 of 2 branches missed.">        if (markDiscontinued) {</span>
+<span class="nc" id="L176">            level.setState(InventoryState.DISCONTINUED);</span>
+        } else {
+<span class="fc" id="L178">            level.setState(computeState(level));</span>
+        }
+<span class="fc" id="L180">        level.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L181">        inventoryRepo.save(level);</span>
+
+<span class="pc bpc" id="L183" title="1 of 2 branches missed.">        MovementType type = delta &gt;= 0 ? MovementType.INBOUND : MovementType.OUTBOUND;</span>
+<span class="pc bpc" id="L184" title="1 of 2 branches missed.">        if (body.get(&quot;type&quot;) != null) {</span>
+            try {
+<span class="nc" id="L186">                type = MovementType.valueOf(String.valueOf(body.get(&quot;type&quot;)).trim().toUpperCase());</span>
+<span class="nc" id="L187">            } catch (IllegalArgumentException ignored) {</span>
+<span class="nc" id="L188">            }</span>
+        }
+<span class="fc" id="L190">        StockMovement movement = recordMovement(sku, warehouseId, null, type, Math.abs(delta), prevQty, nextQty, reason, null, user.email());</span>
+
+<span class="fc" id="L192">        eventBus.publish(&quot;inventory.adjusted&quot;, sku.getTenantId(), sku.getVendorId(),</span>
+<span class="fc" id="L193">                Map.of(&quot;skuId&quot;, skuId, &quot;warehouseId&quot;, warehouseId, &quot;delta&quot;, delta, &quot;newQty&quot;, nextQty, &quot;state&quot;, level.getState().name()),</span>
+<span class="fc" id="L194">                user.sub(), user.email(), requestId, ipAddress);</span>
+<span class="fc" id="L195">        invalidateAnalyticsCache();</span>
+
+<span class="fc" id="L197">        return Map.of(&quot;level&quot;, enrichSingle(level), &quot;movement&quot;, movement);</span>
+    }
+
+    @Transactional
+    public Map&lt;String, Object&gt; reserveStock(AuthPrincipal user, String skuId, String warehouseId, int quantity,
+                                            String referenceId, String requestId, String ipAddress) {
+<span class="fc" id="L203">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_WRITE);</span>
+<span class="fc" id="L204">        return internalReserve(skuId, warehouseId, quantity, referenceId, user.email(), user.sub(), requestId, ipAddress, true, user);</span>
+    }
+
+    @Transactional
+    public Map&lt;String, Object&gt; internalReserve(String skuId, String warehouseId, int quantity, String referenceId,
+                                               String actorEmail, String actorId, String requestId, String ipAddress,
+                                               boolean enforceScope, AuthPrincipal user) {
+<span class="pc bpc" id="L211" title="1 of 2 branches missed.">        if (quantity &lt;= 0) {</span>
+<span class="nc" id="L212">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Reserve quantity must be positive&quot;);</span>
+        }
+<span class="pc" id="L214">        Sku sku = skuRepo.findById(skuId).orElseThrow(() -&gt; ApiException.notFound(&quot;SKU not found&quot;));</span>
+<span class="pc bpc" id="L215" title="1 of 4 branches missed.">        if (enforceScope &amp;&amp; user != null) {</span>
+<span class="fc" id="L216">            rbacGuard.enforceVendorScope(user, sku.getVendorId(), false);</span>
+<span class="fc" id="L217">            rbacGuard.enforceWarehouseScope(user, warehouseId);</span>
+        }
+<span class="fc" id="L219">        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId)</span>
+<span class="pc" id="L220">                .orElseThrow(() -&gt; ApiException.badRequest(&quot;INSUFFICIENT_STOCK&quot;, &quot;No stock found in warehouse &quot; + warehouseId));</span>
+
+<span class="pc bpc" id="L222" title="1 of 2 branches missed.">        if (level.getState() == InventoryState.DISCONTINUED) {</span>
+<span class="nc" id="L223">            throw ApiException.badRequest(&quot;ITEM_DISCONTINUED&quot;, &quot;Cannot reserve DISCONTINUED inventory&quot;);</span>
+        }
+<span class="fc" id="L225">        int available = level.getQuantity() - level.getReservedQuantity();</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">        if (available &lt; quantity) {</span>
+<span class="fc" id="L227">            throw ApiException.badRequest(&quot;INSUFFICIENT_STOCK&quot;,</span>
+<span class="fc" id="L228">                    &quot;Insufficient available stock for SKU &quot; + sku.getSkuCode() + &quot; (available=&quot; + available + &quot;, requested=&quot; + quantity + &quot;)&quot;);</span>
+        }
+
+<span class="fc" id="L231">        int prevReserved = level.getReservedQuantity();</span>
+<span class="fc" id="L232">        level.setReservedQuantity(prevReserved + quantity);</span>
+<span class="fc" id="L233">        level.setState(computeState(level));</span>
+<span class="fc" id="L234">        level.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L235">        inventoryRepo.save(level);</span>
+
+<span class="fc" id="L237">        StockMovement mv = recordMovement(sku, warehouseId, null, MovementType.RESERVED, quantity,</span>
+                available, available - quantity, &quot;Reserved for order&quot;, referenceId, actorEmail);
+
+<span class="fc" id="L240">        eventBus.publish(&quot;inventory.reserved&quot;, sku.getTenantId(), sku.getVendorId(),</span>
+<span class="pc bpc" id="L241" title="1 of 2 branches missed.">                Map.of(&quot;skuId&quot;, skuId, &quot;warehouseId&quot;, warehouseId, &quot;quantity&quot;, quantity, &quot;referenceId&quot;, referenceId != null ? referenceId : &quot;&quot;),</span>
+                actorId, actorEmail, requestId, ipAddress);
+<span class="fc" id="L243">        invalidateAnalyticsCache();</span>
+
+<span class="fc" id="L245">        return Map.of(&quot;level&quot;, enrichSingle(level), &quot;movement&quot;, mv);</span>
+    }
+
+    @Transactional
+    public void releaseReservation(String skuId, String warehouseId, int quantity, String referenceId, String actorEmail) {
+<span class="fc" id="L250">        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId).orElse(null);</span>
+<span class="pc bpc" id="L251" title="2 of 4 branches missed.">        if (level == null || quantity &lt;= 0) return;</span>
+<span class="fc" id="L252">        int releaseQty = Math.min(quantity, level.getReservedQuantity());</span>
+<span class="fc" id="L253">        int prevAvail = level.getQuantity() - level.getReservedQuantity();</span>
+<span class="fc" id="L254">        level.setReservedQuantity(level.getReservedQuantity() - releaseQty);</span>
+<span class="pc bpc" id="L255" title="1 of 2 branches missed.">        if (level.getState() != InventoryState.DISCONTINUED) {</span>
+<span class="fc" id="L256">            level.setState(computeState(level));</span>
+        }
+<span class="fc" id="L258">        level.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L259">        inventoryRepo.save(level);</span>
+
+<span class="fc" id="L261">        Sku sku = skuRepo.findById(skuId).orElse(null);</span>
+<span class="pc bpc" id="L262" title="1 of 2 branches missed.">        if (sku != null) {</span>
+<span class="fc" id="L263">            recordMovement(sku, warehouseId, null, MovementType.RELEASE, releaseQty,</span>
+                    prevAvail, prevAvail + releaseQty, &quot;Released reservation&quot;, referenceId, actorEmail);
+        }
+<span class="fc" id="L266">    }</span>
+
+    @Transactional
+    public void fulfillReservation(String skuId, String warehouseId, int quantity, String referenceId, String actorEmail) {
+<span class="fc" id="L270">        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId).orElse(null);</span>
+<span class="pc bpc" id="L271" title="2 of 4 branches missed.">        if (level == null || quantity &lt;= 0) return;</span>
+<span class="fc" id="L272">        int prevQty = level.getQuantity();</span>
+<span class="fc" id="L273">        int deductReserved = Math.min(quantity, level.getReservedQuantity());</span>
+<span class="fc" id="L274">        level.setReservedQuantity(level.getReservedQuantity() - deductReserved);</span>
+<span class="fc" id="L275">        level.setQuantity(Math.max(0, level.getQuantity() - quantity));</span>
+<span class="pc bpc" id="L276" title="1 of 2 branches missed.">        if (level.getState() != InventoryState.DISCONTINUED) {</span>
+<span class="fc" id="L277">            level.setState(computeState(level));</span>
+        }
+<span class="fc" id="L279">        level.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L280">        inventoryRepo.save(level);</span>
+
+<span class="fc" id="L282">        Sku sku = skuRepo.findById(skuId).orElse(null);</span>
+<span class="pc bpc" id="L283" title="1 of 2 branches missed.">        if (sku != null) {</span>
+<span class="fc" id="L284">            recordMovement(sku, warehouseId, null, MovementType.OUTBOUND, quantity,</span>
+<span class="fc" id="L285">                    prevQty, level.getQuantity(), &quot;Order fulfillment&quot;, referenceId, actorEmail);</span>
+        }
+<span class="fc" id="L287">    }</span>
+
+    @Transactional
+    public void restockFulfilledStock(String skuId, String warehouseId, int quantity,
+                                      String referenceId, String reason, String actorEmail) {
+<span class="pc bpc" id="L292" title="3 of 6 branches missed.">        if (quantity &lt;= 0 || warehouseId == null || warehouseId.isBlank()) return;</span>
+<span class="fc" id="L293">        InventoryLevel level = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, warehouseId).orElse(null);</span>
+<span class="pc bpc" id="L294" title="1 of 2 branches missed.">        if (level == null) return;</span>
+<span class="fc" id="L295">        int prevQty = level.getQuantity();</span>
+<span class="fc" id="L296">        level.setQuantity(prevQty + quantity);</span>
+<span class="pc bpc" id="L297" title="1 of 2 branches missed.">        if (level.getState() != InventoryState.DISCONTINUED) {</span>
+<span class="fc" id="L298">            level.setState(computeState(level));</span>
+        }
+<span class="fc" id="L300">        level.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L301">        inventoryRepo.save(level);</span>
+
+<span class="fc" id="L303">        Sku sku = skuRepo.findById(skuId).orElse(null);</span>
+<span class="pc bpc" id="L304" title="1 of 2 branches missed.">        if (sku != null) {</span>
+<span class="fc" id="L305">            recordMovement(sku, warehouseId, null, MovementType.INBOUND, quantity,</span>
+<span class="pc bpc" id="L306" title="1 of 2 branches missed.">                    prevQty, level.getQuantity(), reason != null ? reason : &quot;Order restock&quot;, referenceId, actorEmail);</span>
+        }
+<span class="fc" id="L308">    }</span>
+
+    @Transactional
+    public Map&lt;String, Object&gt; transferStock(AuthPrincipal user, String skuId, String fromWarehouseId,
+                                             String toWarehouseId, int quantity, String reason,
+                                             String requestId, String ipAddress) {
+<span class="fc" id="L314">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_WRITE);</span>
+<span class="pc bpc" id="L315" title="3 of 6 branches missed.">        if (fromWarehouseId == null || toWarehouseId == null || fromWarehouseId.equals(toWarehouseId)) {</span>
+<span class="nc" id="L316">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Distinct source and destination warehouses are required&quot;);</span>
+        }
+<span class="pc bpc" id="L318" title="1 of 2 branches missed.">        if (quantity &lt;= 0) {</span>
+<span class="nc" id="L319">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Transfer quantity must be positive&quot;);</span>
+        }
+<span class="pc" id="L321">        Sku sku = skuRepo.findById(skuId).orElseThrow(() -&gt; ApiException.notFound(&quot;SKU not found&quot;));</span>
+<span class="fc" id="L322">        rbacGuard.enforceVendorScope(user, sku.getVendorId(), false);</span>
+<span class="fc" id="L323">        rbacGuard.enforceWarehouseScope(user, fromWarehouseId);</span>
+<span class="fc" id="L324">        rbacGuard.enforceWarehouseScope(user, toWarehouseId);</span>
+
+<span class="fc" id="L326">        Warehouse destWh = warehouseRepo.findById(toWarehouseId)</span>
+<span class="fc" id="L327">                .filter(w -&gt; sku.getVendorId().equals(w.getVendorId()))</span>
+<span class="pc" id="L328">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Destination warehouse not found&quot;));</span>
+
+        // Acquire row locks in deterministic warehouse ID order to prevent AB-BA deadlocks
+        InventoryLevel src;
+        InventoryLevel dest;
+<span class="pc bpc" id="L333" title="1 of 2 branches missed.">        if (fromWarehouseId.compareTo(toWarehouseId) &lt; 0) {</span>
+<span class="fc" id="L334">            src = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, fromWarehouseId)</span>
+<span class="pc" id="L335">                    .orElseThrow(() -&gt; ApiException.notFound(&quot;Source warehouse stock not found&quot;));</span>
+<span class="fc" id="L336">            dest = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, toWarehouseId)</span>
+<span class="pc" id="L337">                    .orElseGet(() -&gt; createEmptyLevel(sku, destWh));</span>
+        } else {
+<span class="nc" id="L339">            dest = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, toWarehouseId)</span>
+<span class="nc" id="L340">                    .orElseGet(() -&gt; createEmptyLevel(sku, destWh));</span>
+<span class="nc" id="L341">            src = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, fromWarehouseId)</span>
+<span class="nc" id="L342">                    .orElseThrow(() -&gt; ApiException.notFound(&quot;Source warehouse stock not found&quot;));</span>
+        }
+
+<span class="pc bpc" id="L345" title="1 of 2 branches missed.">        if (src.getState() == InventoryState.DISCONTINUED) {</span>
+<span class="nc" id="L346">            throw ApiException.badRequest(&quot;ITEM_DISCONTINUED&quot;, &quot;Cannot transfer DISCONTINUED stock&quot;);</span>
+        }
+<span class="fc" id="L348">        int available = src.getQuantity() - src.getReservedQuantity();</span>
+<span class="pc bpc" id="L349" title="1 of 2 branches missed.">        if (available &lt; quantity) {</span>
+<span class="nc" id="L350">            throw ApiException.badRequest(&quot;INSUFFICIENT_STOCK&quot;, &quot;Insufficient available stock for transfer&quot;);</span>
+        }
+
+<span class="fc" id="L353">        int srcPrev = src.getQuantity();</span>
+<span class="fc" id="L354">        src.setQuantity(srcPrev - quantity);</span>
+<span class="fc" id="L355">        src.setState(computeState(src));</span>
+<span class="fc" id="L356">        src.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L357">        inventoryRepo.save(src);</span>
+
+<span class="fc" id="L359">        dest.setQuantity(dest.getQuantity() + quantity);</span>
+<span class="pc bpc" id="L360" title="1 of 2 branches missed.">        if (dest.getState() != InventoryState.DISCONTINUED) {</span>
+<span class="fc" id="L361">            dest.setState(computeState(dest));</span>
+        }
+<span class="fc" id="L363">        dest.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L364">        inventoryRepo.save(dest);</span>
+
+<span class="fc" id="L366">        StockMovement mv = recordMovement(sku, fromWarehouseId, toWarehouseId, MovementType.TRANSFER, quantity,</span>
+<span class="pc bpc" id="L367" title="1 of 2 branches missed.">                srcPrev, src.getQuantity(), reason != null ? reason : &quot;Inter-warehouse transfer&quot;, null, user.email());</span>
+
+<span class="fc" id="L369">        eventBus.publish(&quot;inventory.transferred&quot;, sku.getTenantId(), sku.getVendorId(),</span>
+<span class="fc" id="L370">                Map.of(&quot;skuId&quot;, skuId, &quot;fromWarehouseId&quot;, fromWarehouseId, &quot;toWarehouseId&quot;, toWarehouseId, &quot;quantity&quot;, quantity),</span>
+<span class="fc" id="L371">                user.sub(), user.email(), requestId, ipAddress);</span>
+<span class="fc" id="L372">        invalidateAnalyticsCache();</span>
+
+<span class="fc" id="L374">        return Map.of(&quot;source&quot;, enrichSingle(src), &quot;destination&quot;, enrichSingle(dest), &quot;movement&quot;, mv);</span>
+    }
+
+    public String findWarehouseWithStock(String skuId, int quantity) {
+<span class="fc" id="L378">        List&lt;InventoryLevel&gt; levels = inventoryRepo.findBySkuId(skuId);</span>
+<span class="fc" id="L379">        return levels.stream()</span>
+<span class="pc bpc" id="L380" title="1 of 4 branches missed.">                .filter(l -&gt; l.getState() != InventoryState.DISCONTINUED &amp;&amp; (l.getQuantity() - l.getReservedQuantity()) &gt;= quantity)</span>
+<span class="fc" id="L381">                .sorted((a, b) -&gt; Integer.compare(b.getQuantity() - b.getReservedQuantity(), a.getQuantity() - a.getReservedQuantity()))</span>
+<span class="fc" id="L382">                .map(InventoryLevel::getWarehouseId)</span>
+<span class="fc" id="L383">                .findFirst()</span>
+<span class="fc" id="L384">                .orElse(null);</span>
+    }
+
+    public String findWarehouseWithReservedStock(String skuId, int quantity) {
+<span class="fc" id="L388">        List&lt;InventoryLevel&gt; levels = inventoryRepo.findBySkuId(skuId);</span>
+<span class="fc" id="L389">        return levels.stream()</span>
+<span class="fc bfc" id="L390" title="All 2 branches covered.">                .filter(l -&gt; l.getReservedQuantity() &gt;= quantity)</span>
+<span class="pc" id="L391">                .sorted((a, b) -&gt; Integer.compare(b.getReservedQuantity(), a.getReservedQuantity()))</span>
+<span class="fc" id="L392">                .map(InventoryLevel::getWarehouseId)</span>
+<span class="fc" id="L393">                .findFirst()</span>
+<span class="pc" id="L394">                .orElseGet(() -&gt; levels.stream()</span>
+<span class="nc bnc" id="L395" title="All 2 branches missed.">                        .filter(l -&gt; l.getReservedQuantity() &gt; 0)</span>
+<span class="nc" id="L396">                        .sorted((a, b) -&gt; Integer.compare(b.getReservedQuantity(), a.getReservedQuantity()))</span>
+<span class="nc" id="L397">                        .map(InventoryLevel::getWarehouseId)</span>
+<span class="nc" id="L398">                        .findFirst()</span>
+<span class="nc" id="L399">                        .orElse(null));</span>
+    }
+
+    private InventoryState computeState(InventoryLevel level) {
+<span class="fc" id="L403">        int available = level.getQuantity() - level.getReservedQuantity();</span>
+<span class="pc bpc" id="L404" title="1 of 2 branches missed.">        if (available &lt;= 0) {</span>
+<span class="nc bnc" id="L405" title="All 4 branches missed.">            return level.getReservedQuantity() &gt; 0 &amp;&amp; level.getQuantity() &gt; 0</span>
+<span class="nc" id="L406">                    ? InventoryState.RESERVED</span>
+<span class="nc" id="L407">                    : InventoryState.OUT_OF_STOCK;</span>
+        }
+<span class="fc bfc" id="L409" title="All 2 branches covered.">        if (available &lt;= level.getReorderPoint()) {</span>
+<span class="fc" id="L410">            return InventoryState.LOW_STOCK;</span>
+        }
+<span class="fc" id="L412">        return InventoryState.IN_STOCK;</span>
+    }
+
+    private InventoryLevel createEmptyLevel(Sku sku, Warehouse wh) {
+<span class="nc" id="L416">        InventoryLevel level = new InventoryLevel();</span>
+<span class="nc" id="L417">        level.setId(&quot;inv_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 12));</span>
+<span class="nc" id="L418">        level.setTenantId(sku.getTenantId());</span>
+<span class="nc" id="L419">        level.setVendorId(sku.getVendorId());</span>
+<span class="nc" id="L420">        level.setSkuId(sku.getId());</span>
+<span class="nc" id="L421">        level.setWarehouseId(wh.getId());</span>
+<span class="nc" id="L422">        level.setQuantity(0);</span>
+<span class="nc" id="L423">        level.setReservedQuantity(0);</span>
+<span class="nc" id="L424">        level.setReorderPoint(10);</span>
+<span class="nc" id="L425">        level.setState(InventoryState.OUT_OF_STOCK);</span>
+<span class="nc" id="L426">        return level;</span>
+    }
+
+    private StockMovement recordMovement(Sku sku, String whId, String targetWhId, MovementType type,
+                                         int qty, int prevQty, int newQty, String reason, String refId, String initiator) {
+<span class="fc" id="L431">        StockMovement m = new StockMovement();</span>
+<span class="fc" id="L432">        m.setId(&quot;mov_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 12));</span>
+<span class="fc" id="L433">        m.setTenantId(sku.getTenantId());</span>
+<span class="fc" id="L434">        m.setVendorId(sku.getVendorId());</span>
+<span class="fc" id="L435">        m.setSkuId(sku.getId());</span>
+<span class="fc" id="L436">        m.setWarehouseId(whId);</span>
+<span class="fc" id="L437">        m.setTargetWarehouseId(targetWhId);</span>
+<span class="fc" id="L438">        m.setType(type);</span>
+<span class="fc" id="L439">        m.setQuantity(qty);</span>
+<span class="fc" id="L440">        m.setPreviousQty(prevQty);</span>
+<span class="fc" id="L441">        m.setNewQty(newQty);</span>
+<span class="pc bpc" id="L442" title="1 of 2 branches missed.">        m.setReason(reason != null ? reason : &quot;&quot;);</span>
+<span class="fc" id="L443">        m.setReferenceId(refId);</span>
+<span class="pc bpc" id="L444" title="1 of 2 branches missed.">        m.setInitiatedBy(initiator != null ? initiator : &quot;system&quot;);</span>
+<span class="fc" id="L445">        return movementRepo.save(m);</span>
+    }
+
+    private List&lt;Map&lt;String, Object&gt;&gt; enrichLevels(List&lt;InventoryLevel&gt; levels) {
+<span class="pc bpc" id="L449" title="1 of 2 branches missed.">        if (levels.isEmpty()) return List.of();</span>
+<span class="fc" id="L450">        Map&lt;String, Sku&gt; skuMap = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L451">        skuRepo.findAllById(levels.stream().map(InventoryLevel::getSkuId).distinct().toList())</span>
+<span class="fc" id="L452">                .forEach(s -&gt; skuMap.put(s.getId(), s));</span>
+
+<span class="fc" id="L454">        Map&lt;String, Product&gt; prodMap = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L455">        List&lt;String&gt; prodIds = skuMap.values().stream().map(Sku::getProductId).distinct().toList();</span>
+<span class="fc" id="L456">        productRepo.findAllById(prodIds).forEach(p -&gt; prodMap.put(p.getId(), p));</span>
+
+<span class="fc" id="L458">        Map&lt;String, Warehouse&gt; whMap = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L459">        warehouseRepo.findAllById(levels.stream().map(InventoryLevel::getWarehouseId).distinct().toList())</span>
+<span class="fc" id="L460">                .forEach(w -&gt; whMap.put(w.getId(), w));</span>
+
+<span class="fc" id="L462">        List&lt;Map&lt;String, Object&gt;&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L463" title="All 2 branches covered.">        for (InventoryLevel il : levels) {</span>
+<span class="fc" id="L464">            Sku sku = skuMap.get(il.getSkuId());</span>
+<span class="pc bpc" id="L465" title="1 of 2 branches missed.">            Product prod = sku != null ? prodMap.get(sku.getProductId()) : null;</span>
+<span class="fc" id="L466">            Warehouse wh = whMap.get(il.getWarehouseId());</span>
+<span class="fc" id="L467">            out.add(toDto(il, sku, prod, wh));</span>
+<span class="fc" id="L468">        }</span>
+<span class="fc" id="L469">        return out;</span>
+    }
+
+    private Map&lt;String, Object&gt; enrichSingle(InventoryLevel il) {
+<span class="fc" id="L473">        Sku sku = skuRepo.findById(il.getSkuId()).orElse(null);</span>
+<span class="pc bpc" id="L474" title="1 of 2 branches missed.">        Product prod = sku != null ? productRepo.findById(sku.getProductId()).orElse(null) : null;</span>
+<span class="fc" id="L475">        Warehouse wh = warehouseRepo.findById(il.getWarehouseId()).orElse(null);</span>
+<span class="fc" id="L476">        return toDto(il, sku, prod, wh);</span>
+    }
+
+    private Map&lt;String, Object&gt; toDto(InventoryLevel il, Sku sku, Product prod, Warehouse wh) {
+<span class="fc" id="L480">        Map&lt;String, Object&gt; m = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L481">        m.put(&quot;id&quot;, il.getId());</span>
+<span class="fc" id="L482">        m.put(&quot;tenantId&quot;, il.getTenantId());</span>
+<span class="fc" id="L483">        m.put(&quot;vendorId&quot;, il.getVendorId());</span>
+<span class="fc" id="L484">        m.put(&quot;skuId&quot;, il.getSkuId());</span>
+<span class="fc" id="L485">        m.put(&quot;warehouseId&quot;, il.getWarehouseId());</span>
+<span class="fc" id="L486">        m.put(&quot;quantity&quot;, il.getQuantity());</span>
+<span class="fc" id="L487">        m.put(&quot;reservedQuantity&quot;, il.getReservedQuantity());</span>
+<span class="fc" id="L488">        m.put(&quot;availableQuantity&quot;, Math.max(0, il.getQuantity() - il.getReservedQuantity()));</span>
+<span class="fc" id="L489">        m.put(&quot;reorderPoint&quot;, il.getReorderPoint());</span>
+<span class="fc" id="L490">        m.put(&quot;state&quot;, il.getState().name());</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">        m.put(&quot;expiryDate&quot;, il.getExpiryDate() != null ? il.getExpiryDate().toString() : null);</span>
+<span class="fc" id="L492">        m.put(&quot;updatedAt&quot;, il.getUpdatedAt().toString());</span>
+<span class="pc bpc" id="L493" title="1 of 2 branches missed.">        m.put(&quot;skuCode&quot;, sku != null ? sku.getSkuCode() : il.getSkuId());</span>
+<span class="pc bpc" id="L494" title="1 of 2 branches missed.">        m.put(&quot;productName&quot;, prod != null ? prod.getName() : &quot;Unknown Product&quot;);</span>
+<span class="pc bpc" id="L495" title="1 of 2 branches missed.">        m.put(&quot;warehouseName&quot;, wh != null ? wh.getName() : il.getWarehouseId());</span>
+<span class="pc bpc" id="L496" title="1 of 2 branches missed.">        m.put(&quot;warehouseCode&quot;, wh != null ? wh.getCode() : &quot;&quot;);</span>
+<span class="fc" id="L497">        m.put(&quot;_links&quot;, Map.of(</span>
+<span class="fc" id="L498">                &quot;self&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/inventory/&quot; + il.getSkuId() + &quot;/levels&quot;),</span>
+<span class="fc" id="L499">                &quot;adjust&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/inventory/&quot; + il.getSkuId() + &quot;/adjust&quot;),</span>
+<span class="fc" id="L500">                &quot;reserve&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/inventory/&quot; + il.getSkuId() + &quot;/reserve&quot;),</span>
+<span class="fc" id="L501">                &quot;movements&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/inventory/movements/&quot; + il.getSkuId())</span>
+        ));
+<span class="fc" id="L503">        return m;</span>
+    }
+
+    private String blankToNull(String s) {
+<span class="nc bnc" id="L507" title="All 4 branches missed.">        return (s == null || s.isBlank()) ? null : s;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

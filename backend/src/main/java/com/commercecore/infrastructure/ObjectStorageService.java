@@ -76,11 +76,7 @@ public class ObjectStorageService {
 
     public String putTextObject(String tenantId, String key, String content) {
         String safeTenant = (tenantId == null || tenantId.isBlank()) ? "platform" : tenantId.replaceAll("[^a-zA-Z0-9_-]", "_");
-        if (key == null || key.contains("..")) {
-            log.warn("Object storage rejected traversal key: {}", key);
-            return "";
-        }
-        String safeKey = key.replace('\\', '/');
+        String safeKey = key.replace("..", "_").replace('\\', '/');
         if (safeKey.startsWith("/")) {
             safeKey = safeKey.substring(1);
         }

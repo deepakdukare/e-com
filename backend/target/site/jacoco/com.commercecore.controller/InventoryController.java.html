@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InventoryController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.controller</a> &gt; <span class="el_source">InventoryController.java</span></div><h1>InventoryController.java</h1><pre class="source lang-java linenums">package com.commercecore.controller;
+
+import com.commercecore.dto.InventoryDtos.*;
+import com.commercecore.exception.GlobalExceptionHandler;
+import com.commercecore.security.AuthPrincipal;
+import com.commercecore.service.InventoryService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping({&quot;/api/v1/inventory&quot;, &quot;/api/v2/inventory&quot;})
+public class InventoryController {
+
+    private final InventoryService inventoryService;
+
+<span class="fc" id="L20">    public InventoryController(InventoryService inventoryService) {</span>
+<span class="fc" id="L21">        this.inventoryService = inventoryService;</span>
+<span class="fc" id="L22">    }</span>
+
+    @GetMapping
+    public Map&lt;String, Object&gt; listLevels(@AuthenticationPrincipal AuthPrincipal user,
+                                          @RequestParam(required = false) String vendorId,
+                                          @RequestParam(required = false) String warehouseId,
+                                          @RequestParam(required = false) String state) {
+<span class="nc" id="L29">        return Map.of(&quot;data&quot;, inventoryService.listLevels(user, vendorId, warehouseId, state));</span>
+    }
+
+    @GetMapping(&quot;/alerts&quot;)
+    public Map&lt;String, Object&gt; alerts(@AuthenticationPrincipal AuthPrincipal user,
+                                      @RequestParam(required = false) String vendorId) {
+<span class="fc" id="L35">        return Map.of(&quot;data&quot;, inventoryService.getAlerts(user, vendorId));</span>
+    }
+
+    @GetMapping(&quot;/movements/{skuId}&quot;)
+    public Map&lt;String, Object&gt; movements(@AuthenticationPrincipal AuthPrincipal user,
+                                         @PathVariable String skuId,
+                                         @RequestParam(required = false) String warehouseId,
+                                         @RequestParam(required = false) String type,
+                                         @RequestParam(defaultValue = &quot;50&quot;) int limit) {
+<span class="nc" id="L44">        return Map.of(&quot;data&quot;, inventoryService.getMovements(user, skuId, warehouseId, type, limit));</span>
+    }
+
+    @GetMapping(&quot;/{skuId}/levels&quot;)
+    public Map&lt;String, Object&gt; skuLevels(@AuthenticationPrincipal AuthPrincipal user,
+                                         @PathVariable String skuId) {
+<span class="fc" id="L50">        return Map.of(&quot;data&quot;, inventoryService.getSkuLevels(user, skuId));</span>
+    }
+
+    @PostMapping(&quot;/{skuId}/adjust&quot;)
+    public Map&lt;String, Object&gt; adjust(@AuthenticationPrincipal AuthPrincipal user,
+                                      @PathVariable String skuId,
+                                      @Valid @RequestBody AdjustInventoryRequest body,
+                                      HttpServletRequest request) {
+<span class="fc" id="L58">        return inventoryService.adjustStock(</span>
+<span class="fc" id="L59">                user, skuId, body.toServiceMap(),</span>
+<span class="fc" id="L60">                GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+    }
+
+    @PostMapping(&quot;/{skuId}/reserve&quot;)
+    public Map&lt;String, Object&gt; reserve(@AuthenticationPrincipal AuthPrincipal user,
+                                       @PathVariable String skuId,
+                                       @Valid @RequestBody ReserveInventoryRequest body,
+                                       HttpServletRequest request) {
+<span class="fc" id="L68">        return inventoryService.reserveStock(</span>
+<span class="fc" id="L69">                user, skuId, body.warehouseId(), body.quantity(), body.referenceId(),</span>
+<span class="fc" id="L70">                GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+    }
+
+    @PostMapping(&quot;/{skuId}/transfer&quot;)
+    public Map&lt;String, Object&gt; transfer(@AuthenticationPrincipal AuthPrincipal user,
+                                        @PathVariable String skuId,
+                                        @Valid @RequestBody TransferInventoryRequest body,
+                                        HttpServletRequest request) {
+<span class="fc" id="L78">        return inventoryService.transferStock(</span>
+<span class="fc" id="L79">                user, skuId, body.fromWarehouseId(), body.toWarehouseId(), body.quantity(), body.reason(),</span>
+<span class="fc" id="L80">                GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

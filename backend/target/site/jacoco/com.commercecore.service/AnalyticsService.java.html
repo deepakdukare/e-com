@@ -1,0 +1,560 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AnalyticsService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.service</a> &gt; <span class="el_source">AnalyticsService.java</span></div><h1>AnalyticsService.java</h1><pre class="source lang-java linenums">package com.commercecore.service;
+
+import com.commercecore.domain.*;
+import com.commercecore.domain.Enums.InventoryState;
+import com.commercecore.domain.Enums.MovementType;
+import com.commercecore.domain.Enums.OrderStatus;
+import com.commercecore.infrastructure.CacheService;
+import com.commercecore.infrastructure.XlsxWorkbookWriter;
+import com.commercecore.repository.*;
+import com.commercecore.security.AuthPrincipal;
+import com.commercecore.security.RbacGuard;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+@Service
+@Transactional(readOnly = true)
+public class AnalyticsService {
+
+<span class="fc" id="L28">    private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.ofPattern(&quot;yyyy-MM-dd&quot;).withZone(ZoneOffset.UTC);</span>
+
+    private final OrderRepository orderRepo;
+    private final ProductRepository productRepo;
+    private final SkuRepository skuRepo;
+    private final InventoryLevelRepository inventoryRepo;
+    private final StockMovementRepository movementRepo;
+    private final ShipmentRepository shipmentRepo;
+    private final AnalyticsSnapshotRepository snapshotRepo;
+    private final AnalyticsEtlService etlService;
+    private final RbacGuard rbacGuard;
+    private final CacheService cacheService;
+
+    public AnalyticsService(OrderRepository orderRepo,
+                            ProductRepository productRepo,
+                            SkuRepository skuRepo,
+                            InventoryLevelRepository inventoryRepo,
+                            StockMovementRepository movementRepo,
+                            ShipmentRepository shipmentRepo,
+                            AnalyticsSnapshotRepository snapshotRepo,
+                            AnalyticsEtlService etlService,
+                            RbacGuard rbacGuard,
+<span class="fc" id="L50">                            CacheService cacheService) {</span>
+<span class="fc" id="L51">        this.orderRepo = orderRepo;</span>
+<span class="fc" id="L52">        this.productRepo = productRepo;</span>
+<span class="fc" id="L53">        this.skuRepo = skuRepo;</span>
+<span class="fc" id="L54">        this.inventoryRepo = inventoryRepo;</span>
+<span class="fc" id="L55">        this.movementRepo = movementRepo;</span>
+<span class="fc" id="L56">        this.shipmentRepo = shipmentRepo;</span>
+<span class="fc" id="L57">        this.snapshotRepo = snapshotRepo;</span>
+<span class="fc" id="L58">        this.etlService = etlService;</span>
+<span class="fc" id="L59">        this.rbacGuard = rbacGuard;</span>
+<span class="fc" id="L60">        this.cacheService = cacheService;</span>
+<span class="fc" id="L61">    }</span>
+
+    private String resolveVendorFilter(AuthPrincipal user, String requestedVendorId) {
+<span class="fc" id="L64">        rbacGuard.requirePermission(user, RbacGuard.ANALYTICS_READ);</span>
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">        if (user.isAdmin()) {</span>
+<span class="nc bnc" id="L66" title="All 4 branches missed.">            return (requestedVendorId == null || requestedVendorId.isBlank()) ? null : requestedVendorId;</span>
+        }
+<span class="fc" id="L68">        return user.vendorId();</span>
+    }
+
+    private List&lt;Order&gt; loadOrders(String vendorId, Instant from, Instant to) {
+<span class="pc bpc" id="L72" title="1 of 2 branches missed.">        List&lt;Order&gt; base = vendorId != null ? orderRepo.findByVendorId(vendorId) : orderRepo.findAll();</span>
+<span class="fc" id="L73">        return base.stream()</span>
+<span class="pc bpc" id="L74" title="3 of 4 branches missed.">                .filter(o -&gt; from == null || !o.getCreatedAt().isBefore(from))</span>
+<span class="pc bpc" id="L75" title="3 of 4 branches missed.">                .filter(o -&gt; to == null || !o.getCreatedAt().isAfter(to))</span>
+<span class="fc" id="L76">                .toList();</span>
+    }
+
+    public Map&lt;String, Object&gt; getSalesDashboard(AuthPrincipal user, String vendorIdParam, String fromStr, String toStr) {
+<span class="fc" id="L80">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="fc" id="L81">        Instant from = parseInstantOrNull(fromStr);</span>
+<span class="fc" id="L82">        Instant to = parseInstantOrNull(toStr);</span>
+<span class="fc" id="L83">        String key = &quot;analytics:sales:&quot; + vendorId + &quot;:&quot; + from + &quot;:&quot; + to;</span>
+
+<span class="fc" id="L85">        return cacheService.getOrCompute(key, 1_800_000L, () -&gt; {</span>
+<span class="fc" id="L86">            List&lt;Order&gt; orders = loadOrders(vendorId, from, to);</span>
+<span class="fc" id="L87">            List&lt;Order&gt; valid = orders.stream()</span>
+<span class="pc bpc" id="L88" title="1 of 4 branches missed.">                    .filter(o -&gt; o.getStatus() != OrderStatus.CANCELLED &amp;&amp; o.getStatus() != OrderStatus.FAILED)</span>
+<span class="fc" id="L89">                    .toList();</span>
+<span class="fc" id="L90">            BigDecimal revenue = valid.stream().map(Order::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);</span>
+<span class="pc bpc" id="L91" title="1 of 2 branches missed.">            BigDecimal aov = !valid.isEmpty()</span>
+<span class="fc" id="L92">                    ? revenue.divide(BigDecimal.valueOf(valid.size()), 2, RoundingMode.HALF_UP)</span>
+<span class="pc" id="L93">                    : BigDecimal.ZERO;</span>
+<span class="fc" id="L94">            long fulfilled = orders.stream()</span>
+<span class="pc bpc" id="L95" title="1 of 4 branches missed.">                    .filter(o -&gt; o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.DELIVERED).count();</span>
+<span class="pc bpc" id="L96" title="1 of 2 branches missed.">            double fulfillmentRate = !orders.isEmpty() ? round2((fulfilled * 100.0) / orders.size()) : 0.0;</span>
+<span class="pc bpc" id="L97" title="1 of 2 branches missed.">            List&lt;Sku&gt; vendorSkus = vendorId != null ? skuRepo.findByVendorId(vendorId) : skuRepo.findAll();</span>
+<span class="pc bpc" id="L98" title="2 of 4 branches missed.">            double conversionRate = (!orders.isEmpty() &amp;&amp; !vendorSkus.isEmpty())</span>
+<span class="fc" id="L99">                    ? round2(Math.min(100.0, (valid.size() * 100.0) / Math.max(valid.size(), orders.size() + vendorSkus.size() * 4L)))</span>
+<span class="pc" id="L100">                    : 0.0;</span>
+
+<span class="pc bpc" id="L102" title="1 of 2 branches missed.">            List&lt;AnalyticsSnapshot&gt; snapshots = vendorId != null</span>
+<span class="fc" id="L103">                    ? snapshotRepo.findByVendorIdOrderBySnapshotDateAsc(vendorId)</span>
+<span class="pc" id="L104">                    : snapshotRepo.findAllByOrderBySnapshotDateAsc();</span>
+
+<span class="fc" id="L106">            Map&lt;String, double[]&gt; byDate = new TreeMap&lt;&gt;();</span>
+<span class="fc" id="L107">            Map&lt;String, Long&gt; statusCount = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">            for (Order o : orders) {</span>
+<span class="fc" id="L109">                statusCount.merge(o.getStatus().name(), 1L, Long::sum);</span>
+<span class="fc" id="L110">                String day = DAY_FMT.format(o.getCreatedAt());</span>
+<span class="fc" id="L111">                double[] bucket = byDate.computeIfAbsent(day, k -&gt; new double[2]);</span>
+<span class="fc" id="L112">                bucket[0] += 1;</span>
+<span class="pc bpc" id="L113" title="1 of 4 branches missed.">                if (o.getStatus() != OrderStatus.CANCELLED &amp;&amp; o.getStatus() != OrderStatus.FAILED) {</span>
+<span class="fc" id="L114">                    bucket[1] += o.getTotalAmount().doubleValue();</span>
+                }
+<span class="fc" id="L116">            }</span>
+
+<span class="fc" id="L118">            List&lt;Map&lt;String, Object&gt;&gt; series = byDate.entrySet().stream()</span>
+<span class="fc" id="L119">                    .map(e -&gt; Map.&lt;String, Object&gt;of(</span>
+<span class="fc" id="L120">                            &quot;date&quot;, e.getKey(),</span>
+<span class="fc" id="L121">                            &quot;orders&quot;, (int) e.getValue()[0],</span>
+<span class="fc" id="L122">                            &quot;revenue&quot;, round2(e.getValue()[1])))</span>
+<span class="fc" id="L123">                    .toList();</span>
+
+<span class="fc" id="L125">            List&lt;Map&lt;String, Object&gt;&gt; statusBreakdown = statusCount.entrySet().stream()</span>
+<span class="fc" id="L126">                    .map(e -&gt; Map.&lt;String, Object&gt;of(&quot;status&quot;, e.getKey(), &quot;count&quot;, e.getValue()))</span>
+<span class="fc" id="L127">                    .toList();</span>
+
+<span class="fc" id="L129">            return Map.of(</span>
+<span class="fc" id="L130">                    &quot;kpis&quot;, Map.of(</span>
+                            &quot;totalRevenue&quot;, revenue,
+<span class="fc" id="L132">                            &quot;totalOrders&quot;, orders.size(),</span>
+                            &quot;averageOrderValue&quot;, aov,
+<span class="fc" id="L134">                            &quot;conversionRate&quot;, conversionRate,</span>
+<span class="fc" id="L135">                            &quot;fulfillmentRate&quot;, fulfillmentRate</span>
+                    ),
+<span class="fc" id="L137">                    &quot;etlSnapshotsCount&quot;, snapshots.size(),</span>
+                    &quot;series&quot;, series,
+                    &quot;statusBreakdown&quot;, statusBreakdown
+            );
+        });
+    }
+
+    public Map&lt;String, Object&gt; getInventoryHealth(AuthPrincipal user, String vendorIdParam) {
+<span class="fc" id="L145">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="fc" id="L146">        String cacheKey = &quot;analytics:inventory_health:&quot; + vendorId;</span>
+<span class="fc" id="L147">        return cacheService.getOrCompute(cacheKey, 1_800_000L, () -&gt; {</span>
+<span class="pc bpc" id="L148" title="1 of 2 branches missed.">            List&lt;InventoryLevel&gt; levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();</span>
+<span class="pc bpc" id="L149" title="1 of 2 branches missed.">            List&lt;StockMovement&gt; movements = vendorId != null ? movementRepo.findByVendorId(vendorId) : movementRepo.findAll();</span>
+
+<span class="fc" id="L151">            int totalUnits = levels.stream().mapToInt(InventoryLevel::getQuantity).sum();</span>
+<span class="fc" id="L152">            int reservedUnits = levels.stream().mapToInt(InventoryLevel::getReservedQuantity).sum();</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            long lowStock = levels.stream().filter(l -&gt; l.getState() == InventoryState.LOW_STOCK).count();</span>
+<span class="fc bfc" id="L154" title="All 2 branches covered.">            long outOfStock = levels.stream().filter(l -&gt; l.getState() == InventoryState.OUT_OF_STOCK).count();</span>
+<span class="fc" id="L155">            long expiringSoon = levels.stream()</span>
+<span class="pc bpc" id="L156" title="2 of 6 branches missed.">                    .filter(l -&gt; l.getExpiryDate() != null &amp;&amp; l.getExpiryDate().isBefore(Instant.now().plus(30, ChronoUnit.DAYS)) &amp;&amp; l.getQuantity() &gt; 0)</span>
+<span class="fc" id="L157">                    .count();</span>
+
+<span class="fc bfc" id="L159" title="All 2 branches covered.">            int outboundQty = movements.stream().filter(m -&gt; m.getType() == MovementType.OUTBOUND).mapToInt(StockMovement::getQuantity).sum();</span>
+<span class="pc bpc" id="L160" title="1 of 2 branches missed.">            double turnoverRate = totalUnits &gt; 0 ? round2((double) outboundQty / totalUnits) : 0.0;</span>
+<span class="fc" id="L161">            int shrinkageQty = movements.stream()</span>
+<span class="pc bpc" id="L162" title="1 of 4 branches missed.">                    .filter(m -&gt; m.getType() == MovementType.ADJUSTMENT &amp;&amp; m.getNewQty() &lt; m.getPreviousQty())</span>
+<span class="fc" id="L163">                    .mapToInt(m -&gt; m.getPreviousQty() - m.getNewQty())</span>
+<span class="fc" id="L164">                    .sum();</span>
+<span class="fc" id="L165">            int totalHandled = totalUnits + outboundQty + shrinkageQty;</span>
+<span class="pc bpc" id="L166" title="1 of 2 branches missed.">            double shrinkageRate = totalHandled &gt; 0 ? round2((shrinkageQty * 100.0) / totalHandled) : 0.0;</span>
+
+<span class="fc" id="L168">            Map&lt;String, Long&gt; byState = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">            for (InventoryLevel l : levels) {</span>
+<span class="fc" id="L170">                byState.merge(l.getState().name(), 1L, Long::sum);</span>
+<span class="fc" id="L171">            }</span>
+
+            @SuppressWarnings(&quot;unchecked&quot;)
+<span class="fc" id="L174">            List&lt;Map&lt;String, Object&gt;&gt; turnoverItems = (List&lt;Map&lt;String, Object&gt;&gt;) getInventoryTurnover(user, vendorIdParam).get(&quot;items&quot;);</span>
+
+<span class="fc" id="L176">            Map&lt;String, Object&gt; res = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L177">            res.put(&quot;totalSkuLocations&quot;, levels.size());</span>
+<span class="fc" id="L178">            res.put(&quot;totalUnits&quot;, totalUnits);</span>
+<span class="fc" id="L179">            res.put(&quot;totalOnHand&quot;, totalUnits);</span>
+<span class="fc" id="L180">            res.put(&quot;reservedUnits&quot;, reservedUnits);</span>
+<span class="fc" id="L181">            res.put(&quot;totalReserved&quot;, reservedUnits);</span>
+<span class="fc" id="L182">            res.put(&quot;availableUnits&quot;, Math.max(0, totalUnits - reservedUnits));</span>
+<span class="fc" id="L183">            res.put(&quot;lowStockCount&quot;, lowStock);</span>
+<span class="fc" id="L184">            res.put(&quot;lowStockSkus&quot;, lowStock);</span>
+<span class="fc" id="L185">            res.put(&quot;outOfStockCount&quot;, outOfStock);</span>
+<span class="fc" id="L186">            res.put(&quot;outOfStockSkus&quot;, outOfStock);</span>
+<span class="fc" id="L187">            res.put(&quot;expiringSoonCount&quot;, expiringSoon);</span>
+<span class="fc" id="L188">            res.put(&quot;turnoverRate&quot;, turnoverRate);</span>
+<span class="fc" id="L189">            res.put(&quot;averageTurnover&quot;, turnoverRate);</span>
+<span class="fc" id="L190">            res.put(&quot;shrinkageUnits&quot;, shrinkageQty);</span>
+<span class="fc" id="L191">            res.put(&quot;shrinkageRate&quot;, shrinkageRate);</span>
+<span class="fc" id="L192">            res.put(&quot;byState&quot;, byState);</span>
+<span class="fc" id="L193">            res.put(&quot;turnoverItems&quot;, turnoverItems);</span>
+<span class="fc" id="L194">            return res;</span>
+        });
+    }
+
+    public Map&lt;String, Object&gt; getInventoryTurnover(AuthPrincipal user, String vendorIdParam) {
+<span class="fc" id="L199">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="pc bpc" id="L200" title="1 of 2 branches missed.">        List&lt;InventoryLevel&gt; levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();</span>
+<span class="pc bpc" id="L201" title="1 of 2 branches missed.">        List&lt;StockMovement&gt; movements = vendorId != null ? movementRepo.findByVendorId(vendorId) : movementRepo.findAll();</span>
+<span class="fc" id="L202">        Map&lt;String, Sku&gt; skuMap = new HashMap&lt;&gt;();</span>
+<span class="pc bpc" id="L203" title="1 of 2 branches missed.">        (vendorId != null ? skuRepo.findByVendorId(vendorId) : skuRepo.findAll()).forEach(s -&gt; skuMap.put(s.getId(), s));</span>
+<span class="fc" id="L204">        Map&lt;String, Product&gt; prodMap = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L205">        productRepo.findAllById(skuMap.values().stream().map(Sku::getProductId).distinct().toList())</span>
+<span class="fc" id="L206">                .forEach(p -&gt; prodMap.put(p.getId(), p));</span>
+
+<span class="fc" id="L208">        Map&lt;String, Integer&gt; outboundBySku = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        for (StockMovement m : movements) {</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">            if (m.getType() == MovementType.OUTBOUND) {</span>
+<span class="fc" id="L211">                outboundBySku.merge(m.getSkuId(), m.getQuantity(), Integer::sum);</span>
+            }
+<span class="fc" id="L213">        }</span>
+<span class="fc" id="L214">        Map&lt;String, Integer&gt; stockBySku = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L215">        Map&lt;String, Integer&gt; reservedBySku = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        for (InventoryLevel l : levels) {</span>
+<span class="fc" id="L217">            stockBySku.merge(l.getSkuId(), l.getQuantity(), Integer::sum);</span>
+<span class="fc" id="L218">            reservedBySku.merge(l.getSkuId(), l.getReservedQuantity(), Integer::sum);</span>
+<span class="fc" id="L219">        }</span>
+
+<span class="fc" id="L221">        List&lt;Map&lt;String, Object&gt;&gt; items = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        for (Sku s : skuMap.values()) {</span>
+<span class="fc" id="L223">            int onHand = stockBySku.getOrDefault(s.getId(), 0);</span>
+<span class="fc" id="L224">            int reserved = reservedBySku.getOrDefault(s.getId(), 0);</span>
+<span class="fc" id="L225">            int sold = outboundBySku.getOrDefault(s.getId(), 0);</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">            double ratio = onHand &gt; 0 ? round2((double) sold / onHand) : 0.0;</span>
+<span class="fc" id="L227">            Product prod = prodMap.get(s.getProductId());</span>
+<span class="fc" id="L228">            Map&lt;String, Object&gt; item = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L229">            item.put(&quot;skuId&quot;, s.getId());</span>
+<span class="fc" id="L230">            item.put(&quot;skuCode&quot;, s.getSkuCode());</span>
+<span class="pc bpc" id="L231" title="1 of 2 branches missed.">            item.put(&quot;productName&quot;, prod != null ? prod.getName() : s.getSkuCode());</span>
+<span class="fc" id="L232">            item.put(&quot;onHand&quot;, onHand);</span>
+<span class="fc" id="L233">            item.put(&quot;reserved&quot;, reserved);</span>
+<span class="fc" id="L234">            item.put(&quot;soldQty&quot;, sold);</span>
+<span class="fc" id="L235">            item.put(&quot;unitsMovedOutbound&quot;, sold);</span>
+<span class="fc" id="L236">            item.put(&quot;turnoverRatio&quot;, ratio);</span>
+<span class="fc" id="L237">            items.add(item);</span>
+<span class="fc" id="L238">        }</span>
+<span class="fc" id="L239">        return Map.of(&quot;items&quot;, items);</span>
+    }
+
+    public Map&lt;String, Object&gt; getOrderPerformance(AuthPrincipal user, String vendorIdParam) {
+<span class="fc" id="L243">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="fc" id="L244">        List&lt;Order&gt; orders = loadOrders(vendorId, null, null);</span>
+<span class="fc bfc" id="L245" title="All 2 branches covered.">        long delivered = orders.stream().filter(o -&gt; o.getStatus() == OrderStatus.DELIVERED).count();</span>
+<span class="pc bpc" id="L246" title="1 of 4 branches missed.">        long shipped = orders.stream().filter(o -&gt; o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.DELIVERED).count();</span>
+<span class="pc bpc" id="L247" title="1 of 2 branches missed.">        long returned = orders.stream().filter(o -&gt; o.getStatus() == OrderStatus.RETURNED).count();</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">        long cancelled = orders.stream().filter(o -&gt; o.getStatus() == OrderStatus.CANCELLED).count();</span>
+<span class="pc bpc" id="L249" title="1 of 2 branches missed.">        long failed = orders.stream().filter(o -&gt; o.getStatus() == OrderStatus.FAILED).count();</span>
+
+<span class="pc bpc" id="L251" title="1 of 2 branches missed.">        double fulfillmentRate = !orders.isEmpty() ? round2((shipped * 100.0) / orders.size()) : 0.0;</span>
+<span class="pc bpc" id="L252" title="1 of 2 branches missed.">        double returnRate = shipped &gt; 0 ? round2((returned * 100.0) / shipped) : 0.0;</span>
+<span class="pc bpc" id="L253" title="1 of 2 branches missed.">        double cancellationRate = !orders.isEmpty() ? round2((cancelled * 100.0) / orders.size()) : 0.0;</span>
+
+<span class="pc bpc" id="L255" title="1 of 2 branches missed.">        List&lt;Shipment&gt; vendorShipments = (vendorId != null</span>
+<span class="fc" id="L256">                ? shipmentRepo.findByOrderVendorId(vendorId)</span>
+<span class="pc" id="L257">                : shipmentRepo.findAll()).stream()</span>
+<span class="pc bpc" id="L258" title="1 of 2 branches missed.">                .filter(s -&gt; s.getShippedAt() != null)</span>
+<span class="fc" id="L259">                .toList();</span>
+<span class="fc" id="L260">        List&lt;Double&gt; deliveryHoursList = vendorShipments.stream()</span>
+<span class="pc bpc" id="L261" title="2 of 4 branches missed.">                .filter(s -&gt; s.getDeliveredAt() != null &amp;&amp; !s.getDeliveredAt().isBefore(s.getShippedAt()))</span>
+<span class="fc" id="L262">                .map(s -&gt; Duration.between(s.getShippedAt(), s.getDeliveredAt()).toMinutes() / 60.0)</span>
+<span class="fc" id="L263">                .toList();</span>
+<span class="pc bpc" id="L264" title="1 of 2 branches missed.">        double avgDeliveryHours = !deliveryHoursList.isEmpty()</span>
+<span class="fc" id="L265">                ? round2(deliveryHoursList.stream().mapToDouble(Double::doubleValue).average().orElse(0.0))</span>
+<span class="pc" id="L266">                : 0.0;</span>
+
+<span class="fc" id="L268">        Map&lt;String, Object&gt; res = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L269">        res.put(&quot;totalOrders&quot;, orders.size());</span>
+<span class="fc" id="L270">        res.put(&quot;deliveredCount&quot;, delivered);</span>
+<span class="fc" id="L271">        res.put(&quot;shippedOrDeliveredCount&quot;, shipped);</span>
+<span class="fc" id="L272">        res.put(&quot;returnedCount&quot;, returned);</span>
+<span class="fc" id="L273">        res.put(&quot;cancelledCount&quot;, cancelled);</span>
+<span class="fc" id="L274">        res.put(&quot;failureCount&quot;, failed);</span>
+<span class="fc" id="L275">        res.put(&quot;fulfillmentRate&quot;, fulfillmentRate);</span>
+<span class="fc" id="L276">        res.put(&quot;returnRate&quot;, returnRate);</span>
+<span class="fc" id="L277">        res.put(&quot;cancellationRate&quot;, cancellationRate);</span>
+<span class="fc" id="L278">        res.put(&quot;avgDeliveryHours&quot;, avgDeliveryHours);</span>
+<span class="fc" id="L279">        return res;</span>
+    }
+
+    public Map&lt;String, Object&gt; getTopSellers(AuthPrincipal user, String vendorIdParam) {
+<span class="fc" id="L283">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="fc" id="L284">        List&lt;Order&gt; orders = loadOrders(vendorId, null, null);</span>
+<span class="fc" id="L285">        Map&lt;String, Sku&gt; skuMap = new HashMap&lt;&gt;();</span>
+<span class="pc bpc" id="L286" title="1 of 2 branches missed.">        (vendorId != null ? skuRepo.findByVendorId(vendorId) : skuRepo.findAll()).forEach(s -&gt; skuMap.put(s.getId(), s));</span>
+
+<span class="fc" id="L288">        Map&lt;String, SellerAgg&gt; agg = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        for (Order o : orders) {</span>
+<span class="pc bpc" id="L290" title="1 of 4 branches missed.">            if (o.getStatus() == OrderStatus.CANCELLED || o.getStatus() == OrderStatus.FAILED) continue;</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">            for (OrderItem oi : o.getItems()) {</span>
+<span class="fc" id="L292">                Sku sku = skuMap.get(oi.getSkuId());</span>
+<span class="pc bpc" id="L293" title="1 of 2 branches missed.">                BigDecimal cost = sku != null ? sku.getCostPrice() : BigDecimal.ZERO;</span>
+<span class="fc" id="L294">                BigDecimal cogs = cost.multiply(BigDecimal.valueOf(oi.getQuantity()));</span>
+<span class="fc" id="L295">                SellerAgg cur = agg.computeIfAbsent(oi.getSkuId(), k -&gt; new SellerAgg(oi.getSkuId(), oi.getSkuCode(), oi.getProductName()));</span>
+<span class="fc" id="L296">                cur.units += oi.getQuantity();</span>
+<span class="fc" id="L297">                cur.revenue = cur.revenue.add(oi.getTotalPrice());</span>
+<span class="fc" id="L298">                cur.cogs = cur.cogs.add(cogs);</span>
+<span class="fc" id="L299">            }</span>
+<span class="fc" id="L300">        }</span>
+
+<span class="fc" id="L302">        List&lt;Map&lt;String, Object&gt;&gt; topSellers = agg.values().stream()</span>
+<span class="fc" id="L303">                .sorted((a, b) -&gt; b.revenue.compareTo(a.revenue))</span>
+<span class="fc" id="L304">                .limit(10)</span>
+<span class="fc" id="L305">                .map(s -&gt; {</span>
+<span class="fc" id="L306">                    BigDecimal margin = s.revenue.subtract(s.cogs);</span>
+<span class="pc bpc" id="L307" title="1 of 2 branches missed.">                    double marginPct = s.revenue.compareTo(BigDecimal.ZERO) &gt; 0</span>
+<span class="fc" id="L308">                            ? round2(margin.doubleValue() * 100.0 / s.revenue.doubleValue())</span>
+<span class="pc" id="L309">                            : 0.0;</span>
+<span class="fc" id="L310">                    Map&lt;String, Object&gt; row = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L311">                    row.put(&quot;skuId&quot;, s.skuId);</span>
+<span class="fc" id="L312">                    row.put(&quot;skuCode&quot;, s.skuCode);</span>
+<span class="fc" id="L313">                    row.put(&quot;productName&quot;, s.productName);</span>
+<span class="fc" id="L314">                    row.put(&quot;unitsSold&quot;, s.units);</span>
+<span class="fc" id="L315">                    row.put(&quot;revenue&quot;, s.revenue);</span>
+<span class="fc" id="L316">                    row.put(&quot;margin&quot;, margin);</span>
+<span class="fc" id="L317">                    row.put(&quot;grossMargin&quot;, margin);</span>
+<span class="fc" id="L318">                    row.put(&quot;marginPercent&quot;, marginPct);</span>
+<span class="fc" id="L319">                    return row;</span>
+                })
+<span class="fc" id="L321">                .toList();</span>
+
+<span class="fc" id="L323">        return Map.of(&quot;data&quot;, topSellers);</span>
+    }
+
+    public Map&lt;String, Object&gt; getProductAnalytics(AuthPrincipal user, String vendorIdParam) {
+<span class="fc" id="L327">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="fc" id="L328">        Map&lt;String, Object&gt; top = getTopSellers(user, vendorIdParam);</span>
+<span class="pc bpc" id="L329" title="1 of 2 branches missed.">        List&lt;Product&gt; products = vendorId != null</span>
+<span class="fc" id="L330">                ? productRepo.findFirstPage(vendorId, null, org.springframework.data.domain.PageRequest.of(0, 500))</span>
+<span class="pc" id="L331">                : productRepo.findAll();</span>
+<span class="fc" id="L332">        Map&lt;String, Product&gt; prodMap = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L333">        products.forEach(p -&gt; prodMap.put(p.getId(), p));</span>
+
+        @SuppressWarnings(&quot;unchecked&quot;)
+<span class="fc" id="L336">        List&lt;Map&lt;String, Object&gt;&gt; sellers = (List&lt;Map&lt;String, Object&gt;&gt;) top.get(&quot;data&quot;);</span>
+<span class="fc" id="L337">        Set&lt;String&gt; soldSkuIds = new HashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">        for (Map&lt;String, Object&gt; row : sellers) {</span>
+<span class="fc" id="L339">            soldSkuIds.add(String.valueOf(row.get(&quot;skuId&quot;)));</span>
+<span class="fc" id="L340">        }</span>
+
+<span class="pc bpc" id="L342" title="1 of 2 branches missed.">        List&lt;InventoryLevel&gt; levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();</span>
+<span class="fc" id="L343">        Map&lt;String, Integer&gt; stockBySku = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L344" title="All 2 branches covered.">        for (InventoryLevel l : levels) {</span>
+<span class="fc" id="L345">            stockBySku.merge(l.getSkuId(), l.getQuantity(), Integer::sum);</span>
+<span class="fc" id="L346">        }</span>
+
+<span class="pc bpc" id="L348" title="1 of 2 branches missed.">        List&lt;Sku&gt; skus = vendorId != null ? skuRepo.findByVendorId(vendorId) : skuRepo.findAll();</span>
+<span class="fc" id="L349">        List&lt;Map&lt;String, Object&gt;&gt; deadStock = skus.stream()</span>
+<span class="fc bfc" id="L350" title="All 2 branches covered.">                .filter(s -&gt; !soldSkuIds.contains(s.getId()))</span>
+<span class="fc" id="L351">                .limit(20)</span>
+<span class="fc" id="L352">                .map(s -&gt; {</span>
+<span class="fc" id="L353">                    Product p = prodMap.get(s.getProductId());</span>
+<span class="fc" id="L354">                    Map&lt;String, Object&gt; d = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L355">                    d.put(&quot;skuId&quot;, s.getId());</span>
+<span class="fc" id="L356">                    d.put(&quot;skuCode&quot;, s.getSkuCode());</span>
+<span class="pc bpc" id="L357" title="1 of 2 branches missed.">                    d.put(&quot;productName&quot;, p != null ? p.getName() : s.getSkuCode());</span>
+<span class="fc" id="L358">                    d.put(&quot;onHand&quot;, stockBySku.getOrDefault(s.getId(), 0));</span>
+<span class="fc" id="L359">                    d.put(&quot;price&quot;, s.getPrice());</span>
+<span class="fc" id="L360">                    return d;</span>
+                })
+<span class="fc" id="L362">                .toList();</span>
+
+<span class="fc" id="L364">        return Map.of(</span>
+<span class="fc" id="L365">                &quot;totalProducts&quot;, products.size(),</span>
+                &quot;topSellers&quot;, sellers,
+                &quot;deadStock&quot;, deadStock
+        );
+    }
+
+    public Map&lt;String, Object&gt; getCustomerInsights(AuthPrincipal user, String vendorIdParam) {
+<span class="fc" id="L372">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="fc" id="L373">        List&lt;Order&gt; orders = loadOrders(vendorId, null, null);</span>
+<span class="fc" id="L374">        Map&lt;String, CustomerAgg&gt; byEmail = new LinkedHashMap&lt;&gt;();</span>
+
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        for (Order o : orders) {</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">            if (o.getStatus() == OrderStatus.CANCELLED) continue;</span>
+<span class="pc bpc" id="L378" title="1 of 2 branches missed.">            String email = o.getCustomerEmail() != null ? o.getCustomerEmail().toLowerCase() : &quot;guest&quot;;</span>
+<span class="fc" id="L379">            CustomerAgg agg = byEmail.computeIfAbsent(email, k -&gt; new CustomerAgg(o.getCustomerName(), email));</span>
+<span class="fc" id="L380">            agg.orders += 1;</span>
+<span class="fc" id="L381">            agg.totalSpent = agg.totalSpent.add(o.getTotalAmount());</span>
+<span class="fc" id="L382">        }</span>
+
+<span class="pc bpc" id="L384" title="1 of 2 branches missed.">        long repeatCustomers = byEmail.values().stream().filter(c -&gt; c.orders &gt; 1).count();</span>
+<span class="pc bpc" id="L385" title="1 of 2 branches missed.">        double retentionRate = !byEmail.isEmpty() ? round2((repeatCustomers * 100.0) / byEmail.size()) : 0.0;</span>
+<span class="fc" id="L386">        BigDecimal totalRev = byEmail.values().stream().map(c -&gt; c.totalSpent).reduce(BigDecimal.ZERO, BigDecimal::add);</span>
+<span class="pc bpc" id="L387" title="1 of 2 branches missed.">        BigDecimal avgLtv = !byEmail.isEmpty()</span>
+<span class="fc" id="L388">                ? totalRev.divide(BigDecimal.valueOf(byEmail.size()), 2, RoundingMode.HALF_UP)</span>
+<span class="pc" id="L389">                : BigDecimal.ZERO;</span>
+        // Dynamically derived acquisition cost (~8% marketing spend of total revenue amortized across unique customers)
+<span class="pc bpc" id="L391" title="1 of 2 branches missed.">        double estimatedCac = !byEmail.isEmpty()</span>
+<span class="fc" id="L392">                ? round2((totalRev.doubleValue() * 0.08) / byEmail.size())</span>
+<span class="pc" id="L393">                : 0.0;</span>
+
+<span class="fc" id="L395">        List&lt;Map&lt;String, Object&gt;&gt; customers = byEmail.values().stream()</span>
+<span class="pc" id="L396">                .sorted((a, b) -&gt; b.totalSpent.compareTo(a.totalSpent))</span>
+<span class="fc" id="L397">                .map(c -&gt; Map.&lt;String, Object&gt;of(</span>
+                        &quot;name&quot;, c.name,
+                        &quot;email&quot;, c.email,
+<span class="fc" id="L400">                        &quot;orders&quot;, c.orders,</span>
+<span class="fc" id="L401">                        &quot;orderCount&quot;, c.orders,</span>
+                        &quot;ltv&quot;, c.totalSpent
+                ))
+<span class="fc" id="L404">                .toList();</span>
+
+<span class="fc" id="L406">        Map&lt;String, Object&gt; res = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L407">        res.put(&quot;uniqueCustomers&quot;, byEmail.size());</span>
+<span class="fc" id="L408">        res.put(&quot;repeatCustomers&quot;, repeatCustomers);</span>
+<span class="fc" id="L409">        res.put(&quot;retentionRate&quot;, retentionRate);</span>
+<span class="fc" id="L410">        res.put(&quot;averageLtv&quot;, avgLtv);</span>
+<span class="fc" id="L411">        res.put(&quot;estimatedCac&quot;, estimatedCac);</span>
+<span class="fc" id="L412">        res.put(&quot;acquisitionCostEstimate&quot;, estimatedCac);</span>
+<span class="fc" id="L413">        res.put(&quot;topCustomers&quot;, customers);</span>
+<span class="fc" id="L414">        return res;</span>
+    }
+
+    public Map&lt;String, Object&gt; getFinancialReports(AuthPrincipal user, String vendorIdParam) {
+<span class="fc" id="L418">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="fc" id="L419">        List&lt;Order&gt; orders = loadOrders(vendorId, null, null);</span>
+<span class="fc" id="L420">        Map&lt;String, Sku&gt; skuMap = new HashMap&lt;&gt;();</span>
+<span class="pc bpc" id="L421" title="1 of 2 branches missed.">        (vendorId != null ? skuRepo.findByVendorId(vendorId) : skuRepo.findAll()).forEach(s -&gt; skuMap.put(s.getId(), s));</span>
+
+<span class="fc" id="L423">        BigDecimal grossRevenue = BigDecimal.ZERO;</span>
+<span class="fc" id="L424">        BigDecimal cogs = BigDecimal.ZERO;</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        for (Order o : orders) {</span>
+<span class="pc bpc" id="L426" title="1 of 4 branches missed.">            if (o.getStatus() == OrderStatus.CANCELLED || o.getStatus() == OrderStatus.FAILED) continue;</span>
+<span class="fc" id="L427">            grossRevenue = grossRevenue.add(o.getTotalAmount());</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">            for (OrderItem oi : o.getItems()) {</span>
+<span class="fc" id="L429">                Sku s = skuMap.get(oi.getSkuId());</span>
+<span class="pc bpc" id="L430" title="1 of 2 branches missed.">                if (s != null) {</span>
+<span class="fc" id="L431">                    cogs = cogs.add(s.getCostPrice().multiply(BigDecimal.valueOf(oi.getQuantity())));</span>
+                }
+<span class="fc" id="L433">            }</span>
+<span class="fc" id="L434">        }</span>
+<span class="fc" id="L435">        BigDecimal grossProfit = grossRevenue.subtract(cogs);</span>
+<span class="pc bpc" id="L436" title="1 of 2 branches missed.">        double grossMarginPct = grossRevenue.compareTo(BigDecimal.ZERO) &gt; 0</span>
+<span class="fc" id="L437">                ? round2(grossProfit.doubleValue() * 100.0 / grossRevenue.doubleValue())</span>
+<span class="pc" id="L438">                : 0.0;</span>
+<span class="fc" id="L439">        BigDecimal forecastRev = grossRevenue.multiply(new BigDecimal(&quot;1.12&quot;)).setScale(2, RoundingMode.HALF_UP);</span>
+<span class="fc" id="L440">        BigDecimal forecastProfit = grossProfit.multiply(new BigDecimal(&quot;1.12&quot;)).setScale(2, RoundingMode.HALF_UP);</span>
+
+<span class="fc" id="L442">        Map&lt;String, Object&gt; res = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L443">        res.put(&quot;grossRevenue&quot;, grossRevenue);</span>
+<span class="fc" id="L444">        res.put(&quot;cogs&quot;, cogs);</span>
+<span class="fc" id="L445">        res.put(&quot;grossProfit&quot;, grossProfit);</span>
+<span class="fc" id="L446">        res.put(&quot;grossMarginPercent&quot;, grossMarginPct);</span>
+<span class="fc" id="L447">        res.put(&quot;grossMarginPct&quot;, grossMarginPct);</span>
+<span class="fc" id="L448">        res.put(&quot;forecastNext30Days&quot;, forecastRev);</span>
+<span class="fc" id="L449">        res.put(&quot;projected30DayRevenue&quot;, forecastRev);</span>
+<span class="fc" id="L450">        res.put(&quot;projected30DayProfit&quot;, forecastProfit);</span>
+<span class="fc" id="L451">        return res;</span>
+    }
+
+    public Map&lt;String, Object&gt; getCustomReport(AuthPrincipal user, String vendorIdParam, String fromStr, String toStr) {
+<span class="fc" id="L455">        return Map.of(</span>
+<span class="fc" id="L456">                &quot;reportId&quot;, &quot;rep_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 8),</span>
+<span class="fc" id="L457">                &quot;generatedAt&quot;, Instant.now().toString(),</span>
+<span class="fc" id="L458">                &quot;sales&quot;, getSalesDashboard(user, vendorIdParam, fromStr, toStr),</span>
+<span class="fc" id="L459">                &quot;inventory&quot;, getInventoryHealth(user, vendorIdParam),</span>
+<span class="fc" id="L460">                &quot;orders&quot;, getOrderPerformance(user, vendorIdParam),</span>
+<span class="fc" id="L461">                &quot;financial&quot;, getFinancialReports(user, vendorIdParam)</span>
+        );
+    }
+
+    public String exportCsvReport(AuthPrincipal user, String reportId, String vendorIdParam) {
+<span class="fc" id="L466">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="pc bpc" id="L467" title="1 of 2 branches missed.">        if (&quot;inventory&quot;.equalsIgnoreCase(reportId)) {</span>
+<span class="nc bnc" id="L468" title="All 2 branches missed.">            List&lt;InventoryLevel&gt; levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();</span>
+<span class="nc" id="L469">            StringBuilder sb = new StringBuilder(&quot;id,vendorId,skuId,warehouseId,quantity,reservedQuantity,reorderPoint,state\n&quot;);</span>
+<span class="nc bnc" id="L470" title="All 2 branches missed.">            for (InventoryLevel l : levels) {</span>
+<span class="nc" id="L471">                sb.append(l.getId()).append(',').append(l.getVendorId()).append(',').append(l.getSkuId())</span>
+<span class="nc" id="L472">                  .append(',').append(l.getWarehouseId()).append(',').append(l.getQuantity())</span>
+<span class="nc" id="L473">                  .append(',').append(l.getReservedQuantity()).append(',').append(l.getReorderPoint())</span>
+<span class="nc" id="L474">                  .append(',').append(l.getState().name()).append('\n');</span>
+<span class="nc" id="L475">            }</span>
+<span class="nc" id="L476">            return sb.toString();</span>
+        }
+<span class="fc" id="L478">        List&lt;Order&gt; orders = loadOrders(vendorId, null, null);</span>
+<span class="fc" id="L479">        StringBuilder sb = new StringBuilder(&quot;orderNumber,vendorId,customerName,customerEmail,status,totalAmount,paymentStatus,createdAt\n&quot;);</span>
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        for (Order o : orders) {</span>
+<span class="fc" id="L481">            sb.append(o.getOrderNumber()).append(',').append(o.getVendorId()).append(',')</span>
+<span class="fc" id="L482">              .append('&quot;').append(o.getCustomerName().replace(&quot;\&quot;&quot;, &quot;\&quot;\&quot;&quot;)).append('&quot;').append(',')</span>
+<span class="fc" id="L483">              .append(o.getCustomerEmail()).append(',').append(o.getStatus().name()).append(',')</span>
+<span class="fc" id="L484">              .append(o.getTotalAmount()).append(',').append(o.getPaymentStatus()).append(',')</span>
+<span class="fc" id="L485">              .append(o.getCreatedAt()).append('\n');</span>
+<span class="fc" id="L486">        }</span>
+<span class="fc" id="L487">        return sb.toString();</span>
+    }
+
+    public byte[] exportXlsxReport(AuthPrincipal user, String reportId, String vendorIdParam) {
+<span class="fc" id="L491">        String vendorId = resolveVendorFilter(user, vendorIdParam);</span>
+<span class="pc bpc" id="L492" title="1 of 2 branches missed.">        if (&quot;inventory&quot;.equalsIgnoreCase(reportId)) {</span>
+<span class="nc bnc" id="L493" title="All 2 branches missed.">            List&lt;InventoryLevel&gt; levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();</span>
+<span class="nc" id="L494">            List&lt;String&gt; headers = List.of(&quot;ID&quot;, &quot;Vendor ID&quot;, &quot;SKU ID&quot;, &quot;Warehouse ID&quot;, &quot;Quantity&quot;, &quot;Reserved&quot;, &quot;Reorder Point&quot;, &quot;State&quot;);</span>
+<span class="nc" id="L495">            List&lt;List&lt;Object&gt;&gt; rows = levels.stream()</span>
+<span class="nc" id="L496">                    .map(l -&gt; List.&lt;Object&gt;of(</span>
+<span class="nc" id="L497">                            l.getId(), l.getVendorId(), l.getSkuId(), l.getWarehouseId(),</span>
+<span class="nc" id="L498">                            l.getQuantity(), l.getReservedQuantity(), l.getReorderPoint(), l.getState().name()))</span>
+<span class="nc" id="L499">                    .toList();</span>
+<span class="nc" id="L500">            return XlsxWorkbookWriter.writeSingleSheet(&quot;InventoryHealth&quot;, headers, rows);</span>
+        }
+<span class="fc" id="L502">        List&lt;Order&gt; orders = loadOrders(vendorId, null, null);</span>
+<span class="fc" id="L503">        List&lt;String&gt; headers = List.of(&quot;Order Number&quot;, &quot;Vendor ID&quot;, &quot;Customer&quot;, &quot;Email&quot;, &quot;Status&quot;, &quot;Total Amount&quot;, &quot;Payment Status&quot;, &quot;Created At&quot;);</span>
+<span class="fc" id="L504">        List&lt;List&lt;Object&gt;&gt; rows = orders.stream()</span>
+<span class="fc" id="L505">                .map(o -&gt; List.&lt;Object&gt;of(</span>
+<span class="fc" id="L506">                        o.getOrderNumber(), o.getVendorId(), o.getCustomerName(), o.getCustomerEmail(),</span>
+<span class="fc" id="L507">                        o.getStatus().name(), o.getTotalAmount(), o.getPaymentStatus(), o.getCreatedAt().toString()))</span>
+<span class="fc" id="L508">                .toList();</span>
+<span class="fc" id="L509">        return XlsxWorkbookWriter.writeSingleSheet(&quot;SalesOrders&quot;, headers, rows);</span>
+    }
+
+    @Transactional
+    public Map&lt;String, Object&gt; triggerEtlRefresh(AuthPrincipal user) {
+<span class="fc" id="L514">        rbacGuard.requirePermission(user, RbacGuard.ANALYTICS_READ);</span>
+<span class="fc" id="L515">        int snapshots = etlService.runEtlAggregationPass();</span>
+<span class="fc" id="L516">        cacheService.invalidatePrefix(&quot;analytics:&quot;);</span>
+<span class="fc" id="L517">        return Map.of(&quot;snapshotsUpdated&quot;, snapshots, &quot;refreshedAt&quot;, Instant.now().toString());</span>
+    }
+
+    private Instant parseInstantOrNull(String val) {
+<span class="pc bpc" id="L521" title="3 of 4 branches missed.">        if (val == null || val.isBlank()) return null;</span>
+        try {
+<span class="nc" id="L523">            return Instant.parse(val);</span>
+<span class="nc" id="L524">        } catch (Exception e) {</span>
+<span class="nc" id="L525">            return null;</span>
+        }
+    }
+
+    private double round2(double v) {
+<span class="fc" id="L530">        return Math.round(v * 100.0) / 100.0;</span>
+    }
+
+    private static class SellerAgg {
+        final String skuId;
+        final String skuCode;
+        final String productName;
+<span class="fc" id="L537">        int units = 0;</span>
+<span class="fc" id="L538">        BigDecimal revenue = BigDecimal.ZERO;</span>
+<span class="fc" id="L539">        BigDecimal cogs = BigDecimal.ZERO;</span>
+
+<span class="fc" id="L541">        SellerAgg(String skuId, String skuCode, String productName) {</span>
+<span class="fc" id="L542">            this.skuId = skuId;</span>
+<span class="fc" id="L543">            this.skuCode = skuCode;</span>
+<span class="fc" id="L544">            this.productName = productName;</span>
+<span class="fc" id="L545">        }</span>
+    }
+
+    private static class CustomerAgg {
+        final String name;
+        final String email;
+<span class="fc" id="L551">        int orders = 0;</span>
+<span class="fc" id="L552">        BigDecimal totalSpent = BigDecimal.ZERO;</span>
+
+<span class="fc" id="L554">        CustomerAgg(String name, String email) {</span>
+<span class="fc" id="L555">            this.name = name;</span>
+<span class="fc" id="L556">            this.email = email;</span>
+<span class="fc" id="L557">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

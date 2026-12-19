@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuditLog.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.domain</a> &gt; <span class="el_source">AuditLog.java</span></div><h1>AuditLog.java</h1><pre class="source lang-java linenums">package com.commercecore.domain;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = &quot;audit_logs&quot;, indexes = {
+    @Index(name = &quot;idx_audit_entity&quot;, columnList = &quot;entity_type,entity_id&quot;),
+    @Index(name = &quot;idx_audit_created_at&quot;, columnList = &quot;created_at&quot;),
+    @Index(name = &quot;idx_audit_tenant_created&quot;, columnList = &quot;tenant_id,created_at&quot;),
+    @Index(name = &quot;idx_audit_vendor_created&quot;, columnList = &quot;vendor_id,created_at&quot;)
+})
+<span class="fc" id="L13">public class AuditLog {</span>
+    @Id
+    private String id;
+
+    @Column(name = &quot;tenant_id&quot;, nullable = false)
+    private String tenantId;
+
+    @Column(name = &quot;vendor_id&quot;)
+    private String vendorId;
+
+    @Column(name = &quot;user_id&quot;)
+    private String userId;
+
+    @Column(name = &quot;user_email&quot;)
+    private String userEmail;
+
+    @Column(name = &quot;entity_type&quot;, nullable = false)
+    private String entityType;
+
+    @Column(name = &quot;entity_id&quot;, nullable = false)
+    private String entityId;
+
+    @Column(nullable = false)
+    private String action;
+
+<span class="fc" id="L38">    @Column(columnDefinition = &quot;TEXT&quot;, nullable = false)</span>
+    private String changes = &quot;{}&quot;;
+
+    @Column(name = &quot;ip_address&quot;)
+    private String ipAddress;
+
+    @Column(name = &quot;request_id&quot;)
+    private String requestId;
+
+<span class="fc" id="L47">    @Column(name = &quot;created_at&quot;, nullable = false)</span>
+<span class="fc" id="L48">    private Instant createdAt = Instant.now();</span>
+
+<span class="fc" id="L50">    public String getId() { return id; }</span>
+<span class="fc" id="L51">    public void setId(String id) { this.id = id; }</span>
+<span class="fc" id="L52">    public String getTenantId() { return tenantId; }</span>
+<span class="fc" id="L53">    public void setTenantId(String tenantId) { this.tenantId = tenantId; }</span>
+<span class="fc" id="L54">    public String getVendorId() { return vendorId; }</span>
+<span class="fc" id="L55">    public void setVendorId(String vendorId) { this.vendorId = vendorId; }</span>
+<span class="fc" id="L56">    public String getUserId() { return userId; }</span>
+<span class="fc" id="L57">    public void setUserId(String userId) { this.userId = userId; }</span>
+<span class="fc" id="L58">    public String getUserEmail() { return userEmail; }</span>
+<span class="fc" id="L59">    public void setUserEmail(String userEmail) { this.userEmail = userEmail; }</span>
+<span class="fc" id="L60">    public String getEntityType() { return entityType; }</span>
+<span class="fc" id="L61">    public void setEntityType(String entityType) { this.entityType = entityType; }</span>
+<span class="fc" id="L62">    public String getEntityId() { return entityId; }</span>
+<span class="fc" id="L63">    public void setEntityId(String entityId) { this.entityId = entityId; }</span>
+<span class="fc" id="L64">    public String getAction() { return action; }</span>
+<span class="fc" id="L65">    public void setAction(String action) { this.action = action; }</span>
+<span class="fc" id="L66">    public String getChanges() { return changes; }</span>
+<span class="fc" id="L67">    public void setChanges(String changes) { this.changes = changes; }</span>
+<span class="fc" id="L68">    public String getIpAddress() { return ipAddress; }</span>
+<span class="fc" id="L69">    public void setIpAddress(String ipAddress) { this.ipAddress = ipAddress; }</span>
+<span class="fc" id="L70">    public String getRequestId() { return requestId; }</span>
+<span class="fc" id="L71">    public void setRequestId(String requestId) { this.requestId = requestId; }</span>
+<span class="fc" id="L72">    public Instant getCreatedAt() { return createdAt; }</span>
+<span class="fc" id="L73">    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

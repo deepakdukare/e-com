@@ -1487,5 +1487,59 @@ class EcommercePlatformIntegrationTest {
                         .content("{\"status\":\"DRAFT\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+
+        // 5. Additional REST edge cases: order analytics, single order, inventory filters/reverse transfer, logout, delete product, malformed cursor
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/orders/analytics")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalOrders").isNumber());
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/orders/ord_seed_1")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("ord_seed_1"));
+        mockMvc.perform(get("/api/v1/inventory?vendorId=vend_apex&state=IN_STOCK")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+        mockMvc.perform(get("/api/v1/inventory?vendorId=vend_apex&state=BAD_STATE")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/inventory/movements/sku_apex_01a?warehouseId=wh_apex_east&type=INBOUND&limit=10")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+        mockMvc.perform(post("/api/v1/inventory/sku_apex_01a/transfer")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromWarehouseId\":\"wh_apex_west\",\"toWarehouseId\":\"wh_apex_east\",\"quantity\":1,\"reason\":\"Reverse lock order\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/inventory/sku_apex_01a/transfer")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fromWarehouseId\":\"wh_apex_east\",\"toWarehouseId\":\"wh_apex_east\",\"quantity\":1}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products?cursor=not-base64!!!")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + customer.refreshToken() + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"To Delete\",\"sku\":\"APX-DEL-999\",\"price\":12.00,\"status\":\"DRAFT\"}"))
+                .andExpect(status().isCreated())
+                .andDo(res -> {
+                    String delId = objectMapper.readTree(res.getResponse().getContentAsString()).get("id").asText();
+                    mockMvc.perform(delete("/api/v1/vendors/vend_apex/products/" + delId)
+                                    .header("Authorization", "Bearer " + owner.accessToken()))
+                            .andExpect(status().isOk())
+                            .andExpect(jsonPath("$.deleted").value(true));
+                    mockMvc.perform(get("/api/v1/vendors/vend_apex/products/" + delId)
+                                    .header("Authorization", "Bearer " + owner.accessToken()))
+                            .andExpect(status().isNotFound());
+                });
     }
 }

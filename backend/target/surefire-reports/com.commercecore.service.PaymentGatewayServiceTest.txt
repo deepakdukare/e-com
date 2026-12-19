@@ -1,4 +1,4 @@
 -------------------------------------------------------------------------------
 Test set: com.commercecore.service.PaymentGatewayServiceTest
 -------------------------------------------------------------------------------
-Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.339 s -- in com.commercecore.service.PaymentGatewayServiceTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.699 s -- in com.commercecore.service.PaymentGatewayServiceTest

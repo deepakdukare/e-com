@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ProductDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.dto</a> &gt; <span class="el_source">ProductDtos.java</span></div><h1>ProductDtos.java</h1><pre class="source lang-java linenums">package com.commercecore.dto;
+
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class ProductDtos {
+
+    private ProductDtos() {}
+
+<span class="fc" id="L18">    public record CreateProductRequest(</span>
+            @NotBlank(message = &quot;Product name is required&quot;)
+            @Size(max = 200, message = &quot;Product name must be at most 200 characters&quot;)
+            String name,
+
+            @NotBlank(message = &quot;SKU code is required&quot;)
+            @Size(max = 80, message = &quot;SKU code must be at most 80 characters&quot;)
+            String sku,
+
+            @DecimalMin(value = &quot;0.0&quot;, inclusive = true, message = &quot;basePrice must be non-negative&quot;)
+            BigDecimal basePrice,
+
+            @DecimalMin(value = &quot;0.0&quot;, inclusive = true, message = &quot;price must be non-negative&quot;)
+            BigDecimal price,
+
+            @DecimalMin(value = &quot;0.0&quot;, inclusive = true, message = &quot;costPrice must be non-negative&quot;)
+            BigDecimal costPrice,
+
+            String description,
+            String status,
+            Object attributes,
+            Object variantAttributes,
+            List&lt;String&gt; categoryIds
+    ) {
+        @AssertTrue(message = &quot;basePrice or price is required&quot;)
+        public boolean isPriceProvided() {
+<span class="pc bpc" id="L44" title="2 of 4 branches missed.">            return basePrice != null || price != null;</span>
+        }
+
+        public Map&lt;String, Object&gt; toServiceMap() {
+<span class="fc" id="L48">            Map&lt;String, Object&gt; map = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L49">            map.put(&quot;name&quot;, name);</span>
+<span class="fc" id="L50">            map.put(&quot;sku&quot;, sku);</span>
+<span class="pc bpc" id="L51" title="1 of 2 branches missed.">            if (basePrice != null) map.put(&quot;basePrice&quot;, basePrice);</span>
+<span class="pc bpc" id="L52" title="1 of 2 branches missed.">            if (price != null) map.put(&quot;price&quot;, price);</span>
+<span class="pc bpc" id="L53" title="1 of 2 branches missed.">            if (costPrice != null) map.put(&quot;costPrice&quot;, costPrice);</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">            if (description != null) map.put(&quot;description&quot;, description);</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">            if (status != null) map.put(&quot;status&quot;, status);</span>
+<span class="pc bpc" id="L56" title="1 of 2 branches missed.">            if (attributes != null) map.put(&quot;attributes&quot;, attributes);</span>
+<span class="pc bpc" id="L57" title="1 of 2 branches missed.">            if (variantAttributes != null) map.put(&quot;variantAttributes&quot;, variantAttributes);</span>
+<span class="fc bfc" id="L58" title="All 2 branches covered.">            if (categoryIds != null) map.put(&quot;categoryIds&quot;, categoryIds);</span>
+<span class="fc" id="L59">            return map;</span>
+        }
+    }
+
+<span class="fc" id="L63">    public record UpdateProductRequest(</span>
+            @Size(max = 200, message = &quot;Product name must be at most 200 characters&quot;)
+            String name,
+
+            String description,
+
+            @DecimalMin(value = &quot;0.0&quot;, inclusive = true, message = &quot;basePrice must be non-negative&quot;)
+            BigDecimal basePrice,
+
+            @DecimalMin(value = &quot;0.0&quot;, inclusive = true, message = &quot;price must be non-negative&quot;)
+            BigDecimal price,
+
+            String status,
+            Object attributes,
+            List&lt;String&gt; categoryIds
+    ) {
+        public Map&lt;String, Object&gt; toServiceMap() {
+<span class="fc" id="L80">            Map&lt;String, Object&gt; map = new LinkedHashMap&lt;&gt;();</span>
+<span class="pc bpc" id="L81" title="1 of 2 branches missed.">            if (name != null) map.put(&quot;name&quot;, name);</span>
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">            if (description != null) map.put(&quot;description&quot;, description);</span>
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">            if (basePrice != null) map.put(&quot;basePrice&quot;, basePrice);</span>
+<span class="pc bpc" id="L84" title="1 of 2 branches missed.">            if (price != null) map.put(&quot;price&quot;, price);</span>
+<span class="pc bpc" id="L85" title="1 of 2 branches missed.">            if (status != null) map.put(&quot;status&quot;, status);</span>
+<span class="pc bpc" id="L86" title="1 of 2 branches missed.">            if (attributes != null) map.put(&quot;attributes&quot;, attributes);</span>
+<span class="pc bpc" id="L87" title="1 of 2 branches missed.">            if (categoryIds != null) map.put(&quot;categoryIds&quot;, categoryIds);</span>
+<span class="fc" id="L88">            return map;</span>
+        }
+    }
+
+<span class="fc" id="L92">    public record AddSkuRequest(</span>
+            @NotBlank(message = &quot;skuCode is required&quot;)
+            @Size(max = 80, message = &quot;skuCode must be at most 80 characters&quot;)
+            String skuCode,
+
+            @NotNull(message = &quot;price is required&quot;)
+            @DecimalMin(value = &quot;0.0&quot;, inclusive = true, message = &quot;price must be non-negative&quot;)
+            BigDecimal price,
+
+            @DecimalMin(value = &quot;0.0&quot;, inclusive = true, message = &quot;costPrice must be non-negative&quot;)
+            BigDecimal costPrice,
+
+            Object variantAttributes
+    ) {
+        public Map&lt;String, Object&gt; toServiceMap() {
+<span class="fc" id="L107">            Map&lt;String, Object&gt; map = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L108">            map.put(&quot;skuCode&quot;, skuCode);</span>
+<span class="fc" id="L109">            map.put(&quot;price&quot;, price);</span>
+<span class="pc bpc" id="L110" title="1 of 2 branches missed.">            if (costPrice != null) map.put(&quot;costPrice&quot;, costPrice);</span>
+<span class="pc bpc" id="L111" title="1 of 2 branches missed.">            if (variantAttributes != null) map.put(&quot;variantAttributes&quot;, variantAttributes);</span>
+<span class="fc" id="L112">            return map;</span>
+        }
+    }
+
+<span class="fc" id="L116">    public record UpdateSkuPriceRequest(</span>
+            @NotNull(message = &quot;price is required&quot;)
+            @DecimalMin(value = &quot;0.01&quot;, inclusive = true, message = &quot;price must be greater than 0&quot;)
+            BigDecimal price,
+
+            @Size(max = 250, message = &quot;reason must be at most 250 characters&quot;)
+            String reason
+    ) {}
+
+<span class="fc" id="L125">    public record ImportCsvRequest(</span>
+            @NotBlank(message = &quot;CSV content is required&quot;)
+            String csv
+    ) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VendorDtos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.dto</a> &gt; <span class="el_source">VendorDtos.java</span></div><h1>VendorDtos.java</h1><pre class="source lang-java linenums">package com.commercecore.dto;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+public final class VendorDtos {
+
+    private VendorDtos() {}
+
+<span class="fc" id="L11">    public record CreateCategoryRequest(</span>
+            @NotBlank(message = &quot;name is required&quot;)
+            @Size(max = 120, message = &quot;name must be at most 120 characters&quot;)
+            String name,
+
+            @NotBlank(message = &quot;slug is required&quot;)
+            @Size(max = 120, message = &quot;slug must be at most 120 characters&quot;)
+            String slug,
+
+            String parentId,
+
+            @Size(max = 500, message = &quot;description must be at most 500 characters&quot;)
+            String description
+    ) {}
+
+<span class="fc" id="L26">    public record CreateVendorRequest(</span>
+            @NotBlank(message = &quot;name is required&quot;)
+            @Size(max = 150, message = &quot;name must be at most 150 characters&quot;)
+            String name,
+
+            @NotBlank(message = &quot;slug is required&quot;)
+            @Size(max = 120, message = &quot;slug must be at most 120 characters&quot;)
+            String slug,
+
+            @NotBlank(message = &quot;email is required&quot;)
+            @Email(message = &quot;email must be valid&quot;)
+            String email,
+
+            Object settings
+    ) {}
+
+<span class="fc" id="L42">    public record CreateWarehouseRequest(</span>
+            @NotBlank(message = &quot;name is required&quot;)
+            @Size(max = 120, message = &quot;name must be at most 120 characters&quot;)
+            String name,
+
+            @NotBlank(message = &quot;code is required&quot;)
+            @Size(max = 40, message = &quot;code must be at most 40 characters&quot;)
+            String code,
+
+            @Size(max = 200, message = &quot;location must be at most 200 characters&quot;)
+            String location
+    ) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

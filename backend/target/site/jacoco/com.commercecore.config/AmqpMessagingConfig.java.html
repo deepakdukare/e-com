@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AmqpMessagingConfig.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.config</a> &gt; <span class="el_source">AmqpMessagingConfig.java</span></div><h1>AmqpMessagingConfig.java</h1><pre class="source lang-java linenums">package com.commercecore.config;
+
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Spring AMQP topology for asynchronous domain event distribution (RabbitMQ topic exchange,
+ * durable order-event queue, and JSON serialization via Jackson).
+ */
+@Configuration
+<span class="fc" id="L17">public class AmqpMessagingConfig {</span>
+
+    public static final String EVENTS_EXCHANGE = &quot;commercecore.events&quot;;
+    public static final String ORDER_EVENTS_QUEUE = &quot;commercecore.order.events&quot;;
+    public static final String ORDER_EVENTS_ROUTING_KEY = &quot;order.#&quot;;
+
+    @Bean
+    public TopicExchange domainEventsExchange() {
+<span class="fc" id="L25">        return new TopicExchange(EVENTS_EXCHANGE, true, false);</span>
+    }
+
+    @Bean
+    public Queue orderEventsQueue() {
+<span class="fc" id="L30">        return new Queue(ORDER_EVENTS_QUEUE, true);</span>
+    }
+
+    @Bean
+    public Binding orderEventsBinding(Queue orderEventsQueue, TopicExchange domainEventsExchange) {
+<span class="fc" id="L35">        return BindingBuilder.bind(orderEventsQueue).to(domainEventsExchange).with(ORDER_EVENTS_ROUTING_KEY);</span>
+    }
+
+    @Bean
+    public MessageConverter amqpMessageConverter() {
+<span class="fc" id="L40">        return new Jackson2JsonMessageConverter();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

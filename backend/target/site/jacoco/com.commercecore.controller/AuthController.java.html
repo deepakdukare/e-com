@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.controller</a> &gt; <span class="el_source">AuthController.java</span></div><h1>AuthController.java</h1><pre class="source lang-java linenums">package com.commercecore.controller;
+
+import com.commercecore.config.AppProperties;
+import com.commercecore.dto.AuthDtos.*;
+import com.commercecore.exception.GlobalExceptionHandler;
+import com.commercecore.security.AuthPrincipal;
+import com.commercecore.security.RbacGuard;
+import com.commercecore.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping({&quot;/api/v1/auth&quot;, &quot;/api/v2/auth&quot;})
+public class AuthController {
+
+    private final AuthService authService;
+    private final RbacGuard rbacGuard;
+    private final AppProperties props;
+
+<span class="fc" id="L30">    public AuthController(AuthService authService, RbacGuard rbacGuard, AppProperties props) {</span>
+<span class="fc" id="L31">        this.authService = authService;</span>
+<span class="fc" id="L32">        this.rbacGuard = rbacGuard;</span>
+<span class="fc" id="L33">        this.props = props;</span>
+<span class="fc" id="L34">    }</span>
+
+    @GetMapping(&quot;/csrf-token&quot;)
+    public Map&lt;String, String&gt; csrfToken(HttpServletResponse response) {
+<span class="nc" id="L38">        String token = UUID.randomUUID().toString();</span>
+<span class="nc" id="L39">        setCookie(response, &quot;XSRF-TOKEN&quot;, token, false, &quot;/&quot;, 3600 * 24);</span>
+<span class="nc" id="L40">        return Map.of(&quot;csrfToken&quot;, token);</span>
+    }
+
+    @PostMapping(&quot;/login&quot;)
+    public Map&lt;String, Object&gt; login(@Valid @RequestBody LoginRequest body,
+                                     HttpServletRequest request,
+                                     HttpServletResponse response) {
+<span class="fc" id="L47">        Map&lt;String, Object&gt; result = authService.login(</span>
+<span class="fc" id="L48">                body.email(), body.password(), body.mfaCode(),</span>
+<span class="fc" id="L49">                GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+<span class="fc" id="L50">        attachSessionCookies(response, result);</span>
+<span class="fc" id="L51">        return result;</span>
+    }
+
+    @PostMapping(&quot;/register&quot;)
+    public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; register(@Valid @RequestBody RegisterRequest body,
+                                                        HttpServletRequest request,
+                                                        HttpServletResponse response) {
+<span class="fc" id="L58">        Map&lt;String, Object&gt; result = authService.register(</span>
+<span class="fc" id="L59">                body.name(), body.email(), body.password(),</span>
+<span class="fc" id="L60">                body.role(), body.vendorId(),</span>
+<span class="fc" id="L61">                GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+<span class="fc" id="L62">        attachSessionCookies(response, result);</span>
+<span class="fc" id="L63">        return ResponseEntity.status(HttpStatus.CREATED).body(result);</span>
+    }
+
+    @PostMapping(&quot;/refresh&quot;)
+    public Map&lt;String, Object&gt; refresh(@CookieValue(value = &quot;refreshToken&quot;, required = false) String cookieToken,
+                                       @RequestBody(required = false) RefreshRequest body,
+                                       HttpServletRequest request,
+                                       HttpServletResponse response) {
+<span class="pc bpc" id="L71" title="3 of 6 branches missed.">        String token = (body != null &amp;&amp; body.refreshToken() != null &amp;&amp; !body.refreshToken().isBlank())</span>
+<span class="fc" id="L72">                ? body.refreshToken()</span>
+<span class="pc" id="L73">                : cookieToken;</span>
+<span class="fc" id="L74">        Map&lt;String, Object&gt; result = authService.refresh(</span>
+<span class="fc" id="L75">                token, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+<span class="fc" id="L76">        attachSessionCookies(response, result);</span>
+<span class="fc" id="L77">        return result;</span>
+    }
+
+    @PostMapping(&quot;/logout&quot;)
+    public Map&lt;String, Boolean&gt; logout(@CookieValue(value = &quot;refreshToken&quot;, required = false) String cookieToken,
+                                       @RequestBody(required = false) LogoutRequest body,
+                                       HttpServletResponse response) {
+<span class="nc bnc" id="L84" title="All 4 branches missed.">        String token = (body != null &amp;&amp; body.refreshToken() != null) ? body.refreshToken() : cookieToken;</span>
+<span class="nc" id="L85">        authService.logout(token);</span>
+<span class="nc" id="L86">        setCookie(response, &quot;refreshToken&quot;, &quot;&quot;, true, &quot;/api&quot;, 0);</span>
+<span class="nc" id="L87">        return Map.of(&quot;success&quot;, true);</span>
+    }
+
+    @GetMapping(&quot;/me&quot;)
+    public Map&lt;String, Object&gt; me(@AuthenticationPrincipal AuthPrincipal user) {
+<span class="fc" id="L92">        rbacGuard.requireAuthenticated(user);</span>
+<span class="fc" id="L93">        return Map.of(&quot;user&quot;, authService.principalToMap(user));</span>
+    }
+
+    @PutMapping(&quot;/me&quot;)
+    public Map&lt;String, Object&gt; updateMe(@AuthenticationPrincipal AuthPrincipal user,
+                                        @Valid @RequestBody UpdateProfileRequest body,
+                                        HttpServletRequest request) {
+<span class="fc" id="L100">        AuthPrincipal updated = authService.updateProfile(</span>
+<span class="fc" id="L101">                user, body.name(),</span>
+<span class="fc" id="L102">                GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+<span class="fc" id="L103">        return Map.of(&quot;user&quot;, authService.principalToMap(updated));</span>
+    }
+
+    @PostMapping(&quot;/rotate-key&quot;)
+    public Map&lt;String, Object&gt; rotateKey(@AuthenticationPrincipal AuthPrincipal user,
+                                         HttpServletRequest request) {
+<span class="fc" id="L109">        return authService.rotateKey(user, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+    }
+
+    @GetMapping(&quot;/export-my-data&quot;)
+    public Map&lt;String, Object&gt; exportMyData(@AuthenticationPrincipal AuthPrincipal user) {
+<span class="fc" id="L114">        return authService.exportMyData(user);</span>
+    }
+
+    @DeleteMapping(&quot;/me&quot;)
+    public Map&lt;String, Object&gt; eraseMyData(@AuthenticationPrincipal AuthPrincipal user,
+                                           HttpServletRequest request,
+                                           HttpServletResponse response) {
+<span class="fc" id="L121">        Map&lt;String, Object&gt; res = authService.eraseMyData(</span>
+<span class="fc" id="L122">                user, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+<span class="fc" id="L123">        setCookie(response, &quot;refreshToken&quot;, &quot;&quot;, true, &quot;/api&quot;, 0);</span>
+<span class="fc" id="L124">        return res;</span>
+    }
+
+    @PostMapping(&quot;/mfa/enable&quot;)
+    public Map&lt;String, Object&gt; enableMfa(@AuthenticationPrincipal AuthPrincipal user,
+                                         HttpServletRequest request) {
+<span class="fc" id="L130">        return authService.enableMfa(user, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+    }
+
+    @PostMapping(&quot;/mfa/verify&quot;)
+    public Map&lt;String, Object&gt; verifyMfa(@AuthenticationPrincipal AuthPrincipal user,
+                                         @Valid @RequestBody MfaVerifyRequest body) {
+<span class="nc" id="L136">        return authService.verifyMfa(user, body.code());</span>
+    }
+
+    private void attachSessionCookies(HttpServletResponse response, Map&lt;String, Object&gt; bundle) {
+<span class="fc" id="L140">        String refresh = String.valueOf(bundle.get(&quot;refreshToken&quot;));</span>
+<span class="fc" id="L141">        String csrf = String.valueOf(bundle.get(&quot;csrfToken&quot;));</span>
+<span class="fc" id="L142">        setCookie(response, &quot;refreshToken&quot;, refresh, true, &quot;/api&quot;, 7 * 24 * 3600);</span>
+<span class="fc" id="L143">        setCookie(response, &quot;XSRF-TOKEN&quot;, csrf, false, &quot;/&quot;, 7 * 24 * 3600);</span>
+<span class="fc" id="L144">    }</span>
+
+    private void setCookie(HttpServletResponse response, String name, String value, boolean httpOnly, String path, int maxAge) {
+<span class="fc" id="L147">        ResponseCookie cookie = ResponseCookie.from(name, value)</span>
+<span class="fc" id="L148">                .httpOnly(httpOnly)</span>
+<span class="fc" id="L149">                .secure(props.isCookieSecure())</span>
+<span class="fc" id="L150">                .path(path)</span>
+<span class="fc" id="L151">                .maxAge(maxAge)</span>
+<span class="fc" id="L152">                .sameSite(&quot;Lax&quot;)</span>
+<span class="fc" id="L153">                .build();</span>
+<span class="fc" id="L154">        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());</span>
+<span class="fc" id="L155">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

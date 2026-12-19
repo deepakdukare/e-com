@@ -33,7 +33,7 @@ public class ProductService {
 
     private static final Map<ProductStatus, Set<ProductStatus>> ALLOWED_STATUS_TRANSITIONS = Map.of(
             ProductStatus.DRAFT, Set.of(ProductStatus.ACTIVE, ProductStatus.ARCHIVED),
-            ProductStatus.ACTIVE, Set.of(ProductStatus.ARCHIVED, ProductStatus.DRAFT),
+            ProductStatus.ACTIVE, Set.of(ProductStatus.ARCHIVED),
             ProductStatus.ARCHIVED, Set.of(ProductStatus.DRAFT)
     );
 

@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PaymentGatewayService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.service</a> &gt; <span class="el_source">PaymentGatewayService.java</span></div><h1>PaymentGatewayService.java</h1><pre class="source lang-java linenums">package com.commercecore.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Payment gateway implementation supporting live Stripe PaymentIntents authorize/capture/refund
+ * REST calls (when {@code STRIPE_API_KEY} is configured) and HMAC-SHA256 Stripe webhook
+ * verification, with a deterministic PCI-delegated sandbox adapter when unconfigured.
+ */
+@Service
+public class PaymentGatewayService implements PaymentGateway {
+
+<span class="fc" id="L36">    private static final Logger log = LoggerFactory.getLogger(PaymentGatewayService.class);</span>
+
+    private final String stripeApiKey;
+    private final String stripeWebhookSecret;
+    private final String stripeBaseUrl;
+    private final HttpClient httpClient;
+    private final ObjectMapper objectMapper;
+<span class="fc" id="L43">    private final Map&lt;String, String&gt; orderPaymentIntents = new ConcurrentHashMap&lt;&gt;();</span>
+
+    public PaymentGatewayService(String stripeApiKey, String stripeWebhookSecret) {
+<span class="fc" id="L46">        this(stripeApiKey, stripeWebhookSecret, &quot;https://api.stripe.com&quot;,</span>
+<span class="fc" id="L47">                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(), new ObjectMapper());</span>
+<span class="fc" id="L48">    }</span>
+
+    @Autowired
+    public PaymentGatewayService(@Value(&quot;${STRIPE_API_KEY:}&quot;) String stripeApiKey,
+                                 @Value(&quot;${STRIPE_WEBHOOK_SECRET:}&quot;) String stripeWebhookSecret,
+                                 @Value(&quot;${STRIPE_BASE_URL:https://api.stripe.com}&quot;) String stripeBaseUrl,
+                                 ObjectMapper objectMapper) {
+<span class="fc" id="L55">        this(stripeApiKey, stripeWebhookSecret, stripeBaseUrl,</span>
+<span class="fc" id="L56">                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(), objectMapper);</span>
+<span class="fc" id="L57">    }</span>
+
+    public PaymentGatewayService(String stripeApiKey,
+                                 String stripeWebhookSecret,
+                                 String stripeBaseUrl,
+                                 HttpClient httpClient,
+<span class="fc" id="L63">                                 ObjectMapper objectMapper) {</span>
+<span class="pc bpc" id="L64" title="1 of 2 branches missed.">        this.stripeApiKey = stripeApiKey == null ? &quot;&quot; : stripeApiKey.trim();</span>
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">        this.stripeWebhookSecret = stripeWebhookSecret == null ? &quot;&quot; : stripeWebhookSecret.trim();</span>
+<span class="pc bpc" id="L66" title="2 of 4 branches missed.">        String base = (stripeBaseUrl == null || stripeBaseUrl.isBlank()) ? &quot;https://api.stripe.com&quot; : stripeBaseUrl.trim();</span>
+<span class="pc bpc" id="L67" title="1 of 2 branches missed.">        this.stripeBaseUrl = base.endsWith(&quot;/&quot;) ? base.substring(0, base.length() - 1) : base;</span>
+<span class="fc" id="L68">        this.httpClient = httpClient;</span>
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();</span>
+<span class="fc" id="L70">    }</span>
+
+    @Override
+    public String getGatewayMode() {
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        return stripeApiKey.isEmpty() ? &quot;pci-delegated-sandbox&quot; : &quot;stripe-live-api&quot;;</span>
+    }
+
+    @Override
+    public Map&lt;String, Object&gt; authorize(String orderNumber, BigDecimal amount, String paymentToken) {
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        if (!stripeApiKey.isEmpty()) {</span>
+<span class="fc" id="L80">            long cents = amount.multiply(BigDecimal.valueOf(100)).longValue();</span>
+<span class="fc" id="L81">            String form = &quot;amount=&quot; + cents</span>
+                    + &quot;&amp;currency=usd&quot;
+                    + &quot;&amp;capture_method=manual&quot;
+<span class="fc" id="L84">                    + &quot;&amp;metadata[orderNumber]=&quot; + URLEncoder.encode(orderNumber, StandardCharsets.UTF_8);</span>
+            try {
+<span class="fc" id="L86">                HttpRequest req = HttpRequest.newBuilder()</span>
+<span class="fc" id="L87">                        .uri(URI.create(stripeBaseUrl + &quot;/v1/payment_intents&quot;))</span>
+<span class="fc" id="L88">                        .header(&quot;Authorization&quot;, &quot;Bearer &quot; + stripeApiKey)</span>
+<span class="fc" id="L89">                        .header(&quot;Content-Type&quot;, &quot;application/x-www-form-urlencoded&quot;)</span>
+<span class="fc" id="L90">                        .header(&quot;Idempotency-Key&quot;, &quot;auth-&quot; + orderNumber)</span>
+<span class="fc" id="L91">                        .POST(HttpRequest.BodyPublishers.ofString(form))</span>
+<span class="fc" id="L92">                        .build();</span>
+<span class="fc" id="L93">                HttpResponse&lt;String&gt; resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());</span>
+<span class="pc bpc" id="L94" title="1 of 4 branches missed.">                if (resp.statusCode() &gt;= 200 &amp;&amp; resp.statusCode() &lt; 300) {</span>
+<span class="fc" id="L95">                    String piId = extractStripeId(resp.body(), &quot;&quot;);</span>
+<span class="pc bpc" id="L96" title="1 of 2 branches missed.">                    if (!piId.isBlank()) {</span>
+<span class="fc" id="L97">                        orderPaymentIntents.put(orderNumber, piId);</span>
+<span class="fc" id="L98">                        return Map.of(</span>
+                                &quot;transactionId&quot;, piId,
+                                &quot;orderNumber&quot;, orderNumber,
+                                &quot;amount&quot;, amount,
+                                &quot;status&quot;, &quot;AUTHORIZED&quot;,
+                                &quot;gateway&quot;, &quot;Stripe-PaymentIntents&quot;,
+<span class="pc bpc" id="L104" title="1 of 2 branches missed.">                                &quot;tokenizedCard&quot;, paymentToken != null ? &quot;tok_verified&quot; : &quot;tok_stripe&quot;,</span>
+<span class="fc" id="L105">                                &quot;timestamp&quot;, Instant.now().toString()</span>
+                        );
+                    }
+                }
+<span class="nc" id="L109">            } catch (Exception e) {</span>
+<span class="nc" id="L110">                log.warn(&quot;Stripe authorize failed for {}: {}&quot;, orderNumber, e.getMessage());</span>
+<span class="fc" id="L111">            }</span>
+<span class="fc" id="L112">            return Map.of(</span>
+                    &quot;orderNumber&quot;, orderNumber,
+                    &quot;amount&quot;, amount,
+                    &quot;status&quot;, &quot;FAILED&quot;,
+                    &quot;gateway&quot;, &quot;Stripe-PaymentIntents&quot;,
+<span class="fc" id="L117">                    &quot;timestamp&quot;, Instant.now().toString()</span>
+            );
+        }
+<span class="fc" id="L120">        return Map.of(</span>
+<span class="fc" id="L121">                &quot;transactionId&quot;, &quot;pay_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 14),</span>
+                &quot;orderNumber&quot;, orderNumber,
+                &quot;amount&quot;, amount,
+                &quot;status&quot;, &quot;AUTHORIZED&quot;,
+                &quot;gateway&quot;, &quot;PCI-DSS-Delegated-Vault&quot;,
+<span class="fc bfc" id="L126" title="All 2 branches covered.">                &quot;tokenizedCard&quot;, paymentToken != null ? &quot;tok_verified&quot; : &quot;tok_demo_card&quot;,</span>
+<span class="fc" id="L127">                &quot;timestamp&quot;, Instant.now().toString()</span>
+        );
+    }
+
+    @Override
+    public Map&lt;String, Object&gt; capture(String orderNumber, BigDecimal amount) {
+<span class="fc" id="L133">        return capture(orderNumber, orderPaymentIntents.get(orderNumber), amount);</span>
+    }
+
+    public Map&lt;String, Object&gt; capture(String orderNumber, String paymentTransactionId, BigDecimal amount) {
+<span class="fc bfc" id="L137" title="All 2 branches covered.">        if (!stripeApiKey.isEmpty()) {</span>
+<span class="pc bpc" id="L138" title="1 of 4 branches missed.">            String piId = (paymentTransactionId != null &amp;&amp; !paymentTransactionId.isBlank())</span>
+<span class="fc" id="L139">                    ? paymentTransactionId</span>
+<span class="fc" id="L140">                    : orderPaymentIntents.get(orderNumber);</span>
+<span class="pc bpc" id="L141" title="1 of 4 branches missed.">            if (piId == null || piId.isBlank()) {</span>
+<span class="fc" id="L142">                return failedResult(orderNumber, amount, &quot;Stripe-PaymentIntents&quot;);</span>
+            }
+<span class="fc" id="L144">            long cents = amount.multiply(BigDecimal.valueOf(100)).longValue();</span>
+<span class="fc" id="L145">            String form = &quot;amount_to_capture=&quot; + cents;</span>
+            try {
+<span class="fc" id="L147">                HttpRequest req = HttpRequest.newBuilder()</span>
+<span class="fc" id="L148">                        .uri(URI.create(stripeBaseUrl + &quot;/v1/payment_intents/&quot;</span>
+<span class="fc" id="L149">                                + URLEncoder.encode(piId, StandardCharsets.UTF_8) + &quot;/capture&quot;))</span>
+<span class="fc" id="L150">                        .header(&quot;Authorization&quot;, &quot;Bearer &quot; + stripeApiKey)</span>
+<span class="fc" id="L151">                        .header(&quot;Content-Type&quot;, &quot;application/x-www-form-urlencoded&quot;)</span>
+<span class="fc" id="L152">                        .header(&quot;Idempotency-Key&quot;, &quot;cap-&quot; + orderNumber)</span>
+<span class="fc" id="L153">                        .POST(HttpRequest.BodyPublishers.ofString(form))</span>
+<span class="fc" id="L154">                        .build();</span>
+<span class="fc" id="L155">                HttpResponse&lt;String&gt; resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());</span>
+<span class="pc bpc" id="L156" title="2 of 4 branches missed.">                if (resp.statusCode() &gt;= 200 &amp;&amp; resp.statusCode() &lt; 300) {</span>
+<span class="fc" id="L157">                    return Map.of(</span>
+                            &quot;transactionId&quot;, piId,
+                            &quot;orderNumber&quot;, orderNumber,
+                            &quot;amount&quot;, amount,
+                            &quot;status&quot;, &quot;SETTLED&quot;,
+                            &quot;gateway&quot;, &quot;Stripe-PaymentIntents&quot;,
+<span class="fc" id="L163">                            &quot;timestamp&quot;, Instant.now().toString()</span>
+                    );
+                }
+<span class="nc" id="L166">            } catch (Exception e) {</span>
+<span class="nc" id="L167">                log.warn(&quot;Stripe capture failed for {}: {}&quot;, orderNumber, e.getMessage());</span>
+<span class="nc" id="L168">            }</span>
+<span class="nc" id="L169">            return failedResult(orderNumber, amount, &quot;Stripe-PaymentIntents&quot;);</span>
+        }
+<span class="fc" id="L171">        return Map.of(</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">                &quot;transactionId&quot;, paymentTransactionId != null ? paymentTransactionId : &quot;cap_&quot; + orderNumber,</span>
+                &quot;orderNumber&quot;, orderNumber,
+                &quot;amount&quot;, amount,
+                &quot;status&quot;, &quot;SETTLED&quot;,
+<span class="fc" id="L176">                &quot;gateway&quot;, getGatewayMode(),</span>
+<span class="fc" id="L177">                &quot;timestamp&quot;, Instant.now().toString()</span>
+        );
+    }
+
+    @Override
+    public Map&lt;String, Object&gt; refund(String orderNumber, BigDecimal amount) {
+<span class="fc" id="L183">        return refund(orderNumber, orderPaymentIntents.get(orderNumber), amount);</span>
+    }
+
+    public Map&lt;String, Object&gt; refund(String orderNumber, String paymentTransactionId, BigDecimal amount) {
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (!stripeApiKey.isEmpty()) {</span>
+<span class="pc bpc" id="L188" title="1 of 4 branches missed.">            String piId = (paymentTransactionId != null &amp;&amp; !paymentTransactionId.isBlank())</span>
+<span class="fc" id="L189">                    ? paymentTransactionId</span>
+<span class="fc" id="L190">                    : orderPaymentIntents.get(orderNumber);</span>
+<span class="pc bpc" id="L191" title="1 of 4 branches missed.">            if (piId == null || piId.isBlank()) {</span>
+<span class="fc" id="L192">                return failedResult(orderNumber, amount, &quot;Stripe-PaymentIntents&quot;);</span>
+            }
+<span class="fc" id="L194">            long cents = amount.multiply(BigDecimal.valueOf(100)).longValue();</span>
+<span class="fc" id="L195">            String form = &quot;payment_intent=&quot; + URLEncoder.encode(piId, StandardCharsets.UTF_8)</span>
+                    + &quot;&amp;amount=&quot; + cents
+<span class="fc" id="L197">                    + &quot;&amp;metadata[orderNumber]=&quot; + URLEncoder.encode(orderNumber, StandardCharsets.UTF_8);</span>
+            try {
+<span class="fc" id="L199">                HttpRequest req = HttpRequest.newBuilder()</span>
+<span class="fc" id="L200">                        .uri(URI.create(stripeBaseUrl + &quot;/v1/refunds&quot;))</span>
+<span class="fc" id="L201">                        .header(&quot;Authorization&quot;, &quot;Bearer &quot; + stripeApiKey)</span>
+<span class="fc" id="L202">                        .header(&quot;Content-Type&quot;, &quot;application/x-www-form-urlencoded&quot;)</span>
+<span class="fc" id="L203">                        .header(&quot;Idempotency-Key&quot;, &quot;ref-&quot; + orderNumber)</span>
+<span class="fc" id="L204">                        .POST(HttpRequest.BodyPublishers.ofString(form))</span>
+<span class="fc" id="L205">                        .build();</span>
+<span class="fc" id="L206">                HttpResponse&lt;String&gt; resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());</span>
+<span class="pc bpc" id="L207" title="2 of 4 branches missed.">                if (resp.statusCode() &gt;= 200 &amp;&amp; resp.statusCode() &lt; 300) {</span>
+<span class="fc" id="L208">                    String refundId = extractStripeId(resp.body(), &quot;re_&quot; + orderNumber);</span>
+<span class="fc" id="L209">                    return Map.of(</span>
+                            &quot;transactionId&quot;, refundId,
+                            &quot;refundId&quot;, refundId,
+                            &quot;orderNumber&quot;, orderNumber,
+                            &quot;amount&quot;, amount,
+                            &quot;status&quot;, &quot;REFUNDED&quot;,
+                            &quot;gateway&quot;, &quot;Stripe-PaymentIntents&quot;,
+<span class="fc" id="L216">                            &quot;timestamp&quot;, Instant.now().toString()</span>
+                    );
+                }
+<span class="nc" id="L219">            } catch (Exception e) {</span>
+<span class="nc" id="L220">                log.warn(&quot;Stripe refund failed for {}: {}&quot;, orderNumber, e.getMessage());</span>
+<span class="nc" id="L221">            }</span>
+<span class="nc" id="L222">            return failedResult(orderNumber, amount, &quot;Stripe-PaymentIntents&quot;);</span>
+        }
+<span class="fc" id="L224">        return Map.of(</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">                &quot;transactionId&quot;, paymentTransactionId != null ? paymentTransactionId : &quot;ref_&quot; + orderNumber,</span>
+                &quot;orderNumber&quot;, orderNumber,
+                &quot;amount&quot;, amount,
+                &quot;status&quot;, &quot;REFUNDED&quot;,
+<span class="fc" id="L229">                &quot;gateway&quot;, getGatewayMode(),</span>
+<span class="fc" id="L230">                &quot;timestamp&quot;, Instant.now().toString()</span>
+        );
+    }
+
+    private Map&lt;String, Object&gt; failedResult(String orderNumber, BigDecimal amount, String gateway) {
+<span class="fc" id="L235">        return Map.of(</span>
+                &quot;orderNumber&quot;, orderNumber,
+                &quot;amount&quot;, amount,
+                &quot;status&quot;, &quot;FAILED&quot;,
+                &quot;gateway&quot;, gateway,
+<span class="fc" id="L240">                &quot;timestamp&quot;, Instant.now().toString()</span>
+        );
+    }
+
+    private String extractStripeId(String jsonBody, String fallback) {
+<span class="pc bpc" id="L245" title="3 of 6 branches missed.">        if (jsonBody == null || jsonBody.isBlank() || objectMapper == null) return fallback;</span>
+        try {
+<span class="fc" id="L247">            JsonNode root = objectMapper.readTree(jsonBody);</span>
+<span class="fc" id="L248">            String id = root.path(&quot;id&quot;).asText(&quot;&quot;);</span>
+<span class="pc bpc" id="L249" title="1 of 2 branches missed.">            return id.isBlank() ? fallback : id;</span>
+<span class="nc" id="L250">        } catch (Exception ignored) {</span>
+<span class="nc" id="L251">            return fallback;</span>
+        }
+    }
+
+    @Override
+    public boolean verifyWebhookSignature(String payload, String signatureHeader) {
+<span class="pc bpc" id="L257" title="3 of 8 branches missed.">        if (stripeWebhookSecret.isEmpty() || signatureHeader == null || signatureHeader.isBlank() || payload == null) {</span>
+<span class="fc" id="L258">            return false;</span>
+        }
+<span class="fc" id="L260">        String timestamp = null;</span>
+<span class="fc" id="L261">        String v1 = null;</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        for (String part : signatureHeader.split(&quot;,&quot;)) {</span>
+<span class="fc" id="L263">            String[] kv = part.trim().split(&quot;=&quot;, 2);</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">            if (kv.length == 2) {</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">                if (&quot;t&quot;.equals(kv[0])) timestamp = kv[1];</span>
+<span class="pc bpc" id="L266" title="1 of 2 branches missed.">                else if (&quot;v1&quot;.equals(kv[0])) v1 = kv[1];</span>
+            }
+        }
+<span class="pc bpc" id="L269" title="1 of 4 branches missed.">        if (timestamp == null || v1 == null) return false;</span>
+        try {
+<span class="fc" id="L271">            Mac mac = Mac.getInstance(&quot;HmacSHA256&quot;);</span>
+<span class="fc" id="L272">            mac.init(new SecretKeySpec(stripeWebhookSecret.getBytes(StandardCharsets.UTF_8), &quot;HmacSHA256&quot;));</span>
+<span class="fc" id="L273">            byte[] digest = mac.doFinal((timestamp + &quot;.&quot; + payload).getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L274">            String expected = HexFormat.of().formatHex(digest);</span>
+<span class="fc" id="L275">            return MessageDigest.isEqual(</span>
+<span class="fc" id="L276">                    expected.getBytes(StandardCharsets.UTF_8),</span>
+<span class="fc" id="L277">                    v1.toLowerCase().getBytes(StandardCharsets.UTF_8));</span>
+<span class="nc" id="L278">        } catch (Exception e) {</span>
+<span class="nc" id="L279">            return false;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

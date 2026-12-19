@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PriceHistory.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.domain</a> &gt; <span class="el_source">PriceHistory.java</span></div><h1>PriceHistory.java</h1><pre class="source lang-java linenums">package com.commercecore.domain;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.Instant;
+
+@Entity
+@Table(name = &quot;price_history&quot;, indexes = {
+    @Index(name = &quot;idx_price_history_sku&quot;, columnList = &quot;sku_id,created_at&quot;)
+})
+<span class="fc" id="L11">public class PriceHistory {</span>
+    @Id
+    private String id;
+
+    @Column(name = &quot;tenant_id&quot;, nullable = false)
+    private String tenantId;
+
+    @Column(name = &quot;sku_id&quot;, nullable = false)
+    private String skuId;
+
+    @Column(name = &quot;old_price&quot;, precision = 12, scale = 2, nullable = false)
+    private BigDecimal oldPrice;
+
+    @Column(name = &quot;new_price&quot;, precision = 12, scale = 2, nullable = false)
+    private BigDecimal newPrice;
+
+    @Column(name = &quot;changed_by&quot;, nullable = false)
+    private String changedBy;
+
+    private String reason;
+
+<span class="fc" id="L32">    @Column(name = &quot;created_at&quot;, nullable = false)</span>
+<span class="fc" id="L33">    private Instant createdAt = Instant.now();</span>
+
+<span class="fc" id="L35">    public String getId() { return id; }</span>
+<span class="fc" id="L36">    public void setId(String id) { this.id = id; }</span>
+<span class="fc" id="L37">    public String getTenantId() { return tenantId; }</span>
+<span class="fc" id="L38">    public void setTenantId(String tenantId) { this.tenantId = tenantId; }</span>
+<span class="fc" id="L39">    public String getSkuId() { return skuId; }</span>
+<span class="fc" id="L40">    public void setSkuId(String skuId) { this.skuId = skuId; }</span>
+<span class="fc" id="L41">    public BigDecimal getOldPrice() { return oldPrice; }</span>
+<span class="fc" id="L42">    public void setOldPrice(BigDecimal oldPrice) { this.oldPrice = oldPrice; }</span>
+<span class="fc" id="L43">    public BigDecimal getNewPrice() { return newPrice; }</span>
+<span class="fc" id="L44">    public void setNewPrice(BigDecimal newPrice) { this.newPrice = newPrice; }</span>
+<span class="fc" id="L45">    public String getChangedBy() { return changedBy; }</span>
+<span class="fc" id="L46">    public void setChangedBy(String changedBy) { this.changedBy = changedBy; }</span>
+<span class="fc" id="L47">    public String getReason() { return reason; }</span>
+<span class="fc" id="L48">    public void setReason(String reason) { this.reason = reason; }</span>
+<span class="fc" id="L49">    public Instant getCreatedAt() { return createdAt; }</span>
+<span class="nc" id="L50">    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

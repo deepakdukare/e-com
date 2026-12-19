@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DomainEventBus.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.events</a> &gt; <span class="el_source">DomainEventBus.java</span></div><h1>DomainEventBus.java</h1><pre class="source lang-java linenums">package com.commercecore.events;
+
+import com.commercecore.config.AmqpMessagingConfig;
+import com.commercecore.config.AppProperties;
+import com.commercecore.domain.AuditLog;
+import com.commercecore.repository.AuditLogRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+
+@Component
+public class DomainEventBus {
+
+<span class="fc" id="L24">    public record DomainEvent(</span>
+            String id,
+            String name,
+            String tenantId,
+            String vendorId,
+            Map&lt;String, Object&gt; payload,
+            String occurredAt
+    ) {}
+
+<span class="fc" id="L33">    private static final Logger log = LoggerFactory.getLogger(DomainEventBus.class);</span>
+
+<span class="fc" id="L35">    private final List&lt;DomainEvent&gt; history = new CopyOnWriteArrayList&lt;&gt;();</span>
+<span class="fc" id="L36">    private final List&lt;Consumer&lt;DomainEvent&gt;&gt; listeners = new CopyOnWriteArrayList&lt;&gt;();</span>
+<span class="fc" id="L37">    private final List&lt;Consumer&lt;DomainEvent&gt;&gt; asyncHandlers = new CopyOnWriteArrayList&lt;&gt;();</span>
+    private final AuditLogRepository auditLogRepository;
+    private final ObjectMapper objectMapper;
+    private final RabbitTemplate rabbitTemplate;
+    private final AppProperties appProperties;
+
+    public DomainEventBus(AuditLogRepository auditLogRepository, ObjectMapper objectMapper) {
+<span class="fc" id="L44">        this(auditLogRepository, objectMapper, null, null);</span>
+<span class="fc" id="L45">    }</span>
+
+    @Autowired
+    public DomainEventBus(AuditLogRepository auditLogRepository,
+                          ObjectMapper objectMapper,
+                          ObjectProvider&lt;RabbitTemplate&gt; rabbitTemplateProvider,
+<span class="fc" id="L51">                          AppProperties appProperties) {</span>
+<span class="fc" id="L52">        this.auditLogRepository = auditLogRepository;</span>
+<span class="fc" id="L53">        this.objectMapper = objectMapper;</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">        this.rabbitTemplate = rabbitTemplateProvider != null ? rabbitTemplateProvider.getIfAvailable() : null;</span>
+<span class="fc" id="L55">        this.appProperties = appProperties;</span>
+<span class="fc" id="L56">    }</span>
+
+    public String getBrokerMode() {
+<span class="pc bpc" id="L59" title="2 of 6 branches missed.">        return (appProperties != null &amp;&amp; appProperties.isAmqpEnabled() &amp;&amp; rabbitTemplate != null)</span>
+<span class="fc" id="L60">                ? &quot;spring-amqp-rabbitmq&quot;</span>
+<span class="fc" id="L61">                : &quot;in-jvm-async-bus&quot;;</span>
+    }
+
+    public void subscribe(Consumer&lt;DomainEvent&gt; listener) {
+<span class="fc" id="L65">        listeners.add(listener);</span>
+<span class="fc" id="L66">    }</span>
+
+    public void subscribeAsync(Consumer&lt;DomainEvent&gt; handler) {
+<span class="fc" id="L69">        asyncHandlers.add(handler);</span>
+<span class="fc" id="L70">    }</span>
+
+    public DomainEvent publish(String name, String tenantId, String vendorId, Map&lt;String, Object&gt; payload,
+                               String userId, String userEmail, String requestId, String ipAddress) {
+<span class="fc" id="L74">        DomainEvent event = new DomainEvent(</span>
+<span class="fc" id="L75">                &quot;evt_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 12),</span>
+                name,
+<span class="pc bpc" id="L77" title="1 of 2 branches missed.">                tenantId != null ? tenantId : &quot;platform&quot;,</span>
+                vendorId,
+<span class="pc bpc" id="L79" title="1 of 2 branches missed.">                payload != null ? payload : Map.of(),</span>
+<span class="fc" id="L80">                Instant.now().toString()</span>
+        );
+<span class="fc" id="L82">        history.add(0, event);</span>
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">        if (history.size() &gt; 300) {</span>
+<span class="nc" id="L84">            history.remove(history.size() - 1);</span>
+        }
+
+        // Persist immutable audit trail
+        try {
+<span class="fc" id="L89">            AuditLog audit = new AuditLog();</span>
+<span class="fc" id="L90">            audit.setId(&quot;aud_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 16));</span>
+<span class="fc" id="L91">            audit.setTenantId(event.tenantId());</span>
+<span class="fc" id="L92">            audit.setVendorId(vendorId);</span>
+<span class="fc" id="L93">            audit.setUserId(userId);</span>
+<span class="fc" id="L94">            audit.setUserEmail(userEmail);</span>
+<span class="pc bpc" id="L95" title="1 of 2 branches missed.">            audit.setEntityType(name.contains(&quot;.&quot;) ? name.substring(0, name.indexOf('.')) : &quot;system&quot;);</span>
+<span class="fc" id="L96">            Object entityIdObj = event.payload().getOrDefault(&quot;id&quot;, event.payload().getOrDefault(&quot;orderId&quot;, event.id()));</span>
+<span class="fc" id="L97">            audit.setEntityId(String.valueOf(entityIdObj));</span>
+<span class="fc" id="L98">            audit.setAction(name);</span>
+<span class="fc" id="L99">            audit.setChanges(objectMapper.writeValueAsString(event.payload()));</span>
+<span class="fc" id="L100">            audit.setIpAddress(ipAddress);</span>
+<span class="fc" id="L101">            audit.setRequestId(requestId);</span>
+<span class="fc" id="L102">            auditLogRepository.save(audit);</span>
+<span class="nc" id="L103">        } catch (Exception ignored) {</span>
+<span class="fc" id="L104">        }</span>
+
+<span class="fc bfc" id="L106" title="All 2 branches covered.">        for (Consumer&lt;DomainEvent&gt; listener : listeners) {</span>
+            try {
+<span class="fc" id="L108">                listener.accept(event);</span>
+<span class="nc" id="L109">            } catch (Exception ignored) {</span>
+<span class="fc" id="L110">            }</span>
+<span class="fc" id="L111">        }</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        for (Consumer&lt;DomainEvent&gt; asyncHandler : asyncHandlers) {</span>
+<span class="fc" id="L113">            CompletableFuture.runAsync(() -&gt; {</span>
+                try {
+<span class="fc" id="L115">                    asyncHandler.accept(event);</span>
+<span class="nc" id="L116">                } catch (Exception ignored) {</span>
+<span class="fc" id="L117">                }</span>
+<span class="fc" id="L118">            });</span>
+<span class="fc" id="L119">        }</span>
+<span class="pc bpc" id="L120" title="1 of 6 branches missed.">        if (appProperties != null &amp;&amp; appProperties.isAmqpEnabled() &amp;&amp; rabbitTemplate != null) {</span>
+            try {
+<span class="fc" id="L122">                rabbitTemplate.convertAndSend(AmqpMessagingConfig.EVENTS_EXCHANGE, event.name(), event);</span>
+<span class="nc" id="L123">            } catch (Exception e) {</span>
+<span class="nc" id="L124">                log.warn(&quot;Spring AMQP publish skipped for {}: {}&quot;, event.name(), e.getMessage());</span>
+<span class="fc" id="L125">            }</span>
+        }
+<span class="fc" id="L127">        return event;</span>
+    }
+
+    public DomainEvent publishSimple(String name, String tenantId, String vendorId, Map&lt;String, Object&gt; payload) {
+<span class="fc" id="L131">        return publish(name, tenantId, vendorId, payload, null, null, null, null);</span>
+    }
+
+    public List&lt;DomainEvent&gt; getRecentEvents(String vendorId, int limit) {
+<span class="nc" id="L135">        return getRecentEventsForAdmin(vendorId, limit);</span>
+    }
+
+    public List&lt;DomainEvent&gt; getRecentEventsForAdmin(String optionalVendorId, int limit) {
+<span class="nc" id="L139">        return history.stream()</span>
+<span class="nc bnc" id="L140" title="All 4 branches missed.">                .filter(e -&gt; optionalVendorId == null || optionalVendorId.equals(e.vendorId()))</span>
+<span class="nc" id="L141">                .limit(Math.max(1, Math.min(limit, 200)))</span>
+<span class="nc" id="L142">                .toList();</span>
+    }
+
+    public List&lt;DomainEvent&gt; getRecentEventsForVendor(String vendorId, int limit) {
+<span class="pc bpc" id="L146" title="2 of 4 branches missed.">        if (vendorId == null || vendorId.isBlank()) {</span>
+<span class="nc" id="L147">            return List.of();</span>
+        }
+<span class="fc" id="L149">        return history.stream()</span>
+<span class="fc" id="L150">                .filter(e -&gt; vendorId.equals(e.vendorId()))</span>
+<span class="fc" id="L151">                .limit(Math.max(1, Math.min(limit, 200)))</span>
+<span class="fc" id="L152">                .toList();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -358,6 +358,7 @@ public class OrderService {
         return Map.of("shipment", toShipmentDto(shipment), "order", toOrderDto(order));
     }
 
+    @Transactional(readOnly = true)
     public String renderShippingLabel(AuthPrincipal user, String shipmentId) {
         rbacGuard.requirePermission(user, RbacGuard.ORDERS_READ);
         Shipment s = shipmentRepo.findById(shipmentId)

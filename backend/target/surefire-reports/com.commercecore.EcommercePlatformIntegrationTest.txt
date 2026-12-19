@@ -1,18 +1,4 @@
 -------------------------------------------------------------------------------
 Test set: com.commercecore.EcommercePlatformIntegrationTest
 -------------------------------------------------------------------------------
-Tests run: 14, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 107.0 s <<< FAILURE! -- in com.commercecore.EcommercePlatformIntegrationTest
-com.commercecore.EcommercePlatformIntegrationTest.rfc4180CsvHateoasXlsxExportEtlDynamicBiAndAsyncOutboxVerified -- Time elapsed: 1.041 s <<< FAILURE!
-java.lang.AssertionError: 
-JSON path "$.count"
-Expected: a value equal to or greater than <1>
-     but: <0> was less than <1>
-	at org.hamcrest.MatcherAssert.assertThat(MatcherAssert.java:20)
-	at org.springframework.test.util.JsonPathExpectationsHelper.assertValue(JsonPathExpectationsHelper.java:107)
-	at org.springframework.test.web.servlet.result.JsonPathResultMatchers.lambda$value$0(JsonPathResultMatchers.java:88)
-	at org.springframework.test.web.servlet.MockMvc$1.andExpect(MockMvc.java:214)
-	at com.commercecore.EcommercePlatformIntegrationTest.rfc4180CsvHateoasXlsxExportEtlDynamicBiAndAsyncOutboxVerified(EcommercePlatformIntegrationTest.java:974)
-	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
-	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
-	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
-
+Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 142.6 s -- in com.commercecore.EcommercePlatformIntegrationTest

@@ -1,29 +1,17 @@
 -------------------------------------------------------------------------------
 Test set: com.commercecore.JavaStackLibrariesTest
 -------------------------------------------------------------------------------
-Tests run: 6, Failures: 0, Errors: 2, Skipped: 0, Time elapsed: 13.28 s <<< FAILURE! -- in com.commercecore.JavaStackLibrariesTest
-com.commercecore.JavaStackLibrariesTest.springDataRedisCacheAndRateLimitDelegationWorks -- Time elapsed: 6.982 s <<< ERROR!
-java.lang.NoClassDefFoundError: com/commercecore/infrastructure/CacheService$Entry
-	at com.commercecore.infrastructure.CacheService.getOrCompute(CacheService.java:43)
-	at com.commercecore.JavaStackLibrariesTest.springDataRedisCacheAndRateLimitDelegationWorks(JavaStackLibrariesTest.java:77)
+Tests run: 6, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 26.41 s <<< FAILURE! -- in com.commercecore.JavaStackLibrariesTest
+com.commercecore.JavaStackLibrariesTest.rlsDataSourceProxyAndRedisPrefixDeleteCovered -- Time elapsed: 1.496 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: expected: <file://vend_apex/_/_/escape.txt> but was: <>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:182)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:177)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:1145)
+	at com.commercecore.JavaStackLibrariesTest.rlsDataSourceProxyAndRedisPrefixDeleteCovered(JavaStackLibrariesTest.java:313)
 	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
 	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
 	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
-Caused by: java.lang.ClassNotFoundException: com.commercecore.infrastructure.CacheService$Entry
-	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
-	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
-	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
-	... 5 more
-
-com.commercecore.JavaStackLibrariesTest.rlsDataSourceProxyAndRedisPrefixDeleteCovered -- Time elapsed: 1.381 s <<< ERROR!
-java.lang.NoClassDefFoundError: com/commercecore/security/TenantContext
-	at com.commercecore.JavaStackLibrariesTest.rlsDataSourceProxyAndRedisPrefixDeleteCovered(JavaStackLibrariesTest.java:238)
-	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
-	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
-	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
-Caused by: java.lang.ClassNotFoundException: com.commercecore.security.TenantContext
-	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
-	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
-	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
-	... 4 more
 

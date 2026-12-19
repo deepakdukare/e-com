@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MetricsRegistry.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.infrastructure</a> &gt; <span class="el_source">MetricsRegistry.java</span></div><h1>MetricsRegistry.java</h1><pre class="source lang-java linenums">package com.commercecore.infrastructure;
+
+import com.commercecore.domain.Enums.InventoryState;
+import com.commercecore.domain.Enums.OrderStatus;
+import com.commercecore.domain.Order;
+import com.commercecore.repository.InventoryLevelRepository;
+import com.commercecore.repository.OrderRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.stereotype.Component;
+
+import java.lang.management.ManagementFactory;
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.DoubleAdder;
+
+@Component
+public class MetricsRegistry {
+
+    private final MeterRegistry meterRegistry;
+    private final OrderRepository orderRepository;
+    private final InventoryLevelRepository inventoryLevelRepository;
+<span class="fc" id="L24">    private final long startedAtMs = System.currentTimeMillis();</span>
+<span class="fc" id="L25">    private final AtomicLong totalRequests = new AtomicLong(0);</span>
+<span class="fc" id="L26">    private final AtomicLong errorRequests = new AtomicLong(0);</span>
+<span class="fc" id="L27">    private final ConcurrentHashMap&lt;String, AtomicLong&gt; routeCounts = new ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L28">    private final ConcurrentHashMap&lt;String, AtomicLong&gt; routeErrorCounts = new ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L29">    private final ConcurrentHashMap&lt;String, List&lt;Double&gt;&gt; routeLatencies = new ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L30">    private final ConcurrentHashMap&lt;String, DoubleAdder&gt; routeLatencySum = new ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L31">    private final List&lt;Double&gt; recentLatencies = Collections.synchronizedList(new ArrayList&lt;&gt;());</span>
+
+    public MetricsRegistry(MeterRegistry meterRegistry,
+                           OrderRepository orderRepository,
+<span class="fc" id="L35">                           InventoryLevelRepository inventoryLevelRepository) {</span>
+<span class="fc" id="L36">        this.meterRegistry = meterRegistry;</span>
+<span class="fc" id="L37">        this.orderRepository = orderRepository;</span>
+<span class="fc" id="L38">        this.inventoryLevelRepository = inventoryLevelRepository;</span>
+<span class="fc" id="L39">    }</span>
+
+    public void recordHttpRequest(String method, String path, int status, double durationMs) {
+<span class="fc" id="L42">        totalRequests.incrementAndGet();</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">        if (status &gt;= 400) {</span>
+<span class="fc" id="L44">            errorRequests.incrementAndGet();</span>
+        }
+<span class="fc" id="L46">        String normalizedPath = normalize(path);</span>
+<span class="fc" id="L47">        String statusKey = method + &quot; &quot; + normalizedPath + &quot; &quot; + status;</span>
+<span class="fc" id="L48">        String routeKey = method + &quot; &quot; + normalizedPath;</span>
+<span class="fc" id="L49">        routeCounts.computeIfAbsent(statusKey, k -&gt; new AtomicLong(0)).incrementAndGet();</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        if (status &gt;= 400) {</span>
+<span class="fc" id="L51">            routeErrorCounts.computeIfAbsent(routeKey, k -&gt; new AtomicLong(0)).incrementAndGet();</span>
+        }
+<span class="fc" id="L53">        List&lt;Double&gt; rLat = routeLatencies.computeIfAbsent(routeKey, k -&gt; Collections.synchronizedList(new ArrayList&lt;&gt;()));</span>
+<span class="fc" id="L54">        synchronized (rLat) {</span>
+<span class="fc" id="L55">            rLat.add(durationMs);</span>
+<span class="pc bpc" id="L56" title="1 of 2 branches missed.">            if (rLat.size() &gt; 200) rLat.remove(0);</span>
+<span class="fc" id="L57">        }</span>
+<span class="fc" id="L58">        routeLatencySum.computeIfAbsent(normalizedPath, k -&gt; new DoubleAdder()).add(durationMs);</span>
+<span class="fc" id="L59">        synchronized (recentLatencies) {</span>
+<span class="fc" id="L60">            recentLatencies.add(durationMs);</span>
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">            if (recentLatencies.size() &gt; 1000) {</span>
+<span class="nc" id="L62">                recentLatencies.remove(0);</span>
+            }
+<span class="fc" id="L64">        }</span>
+<span class="fc" id="L65">        meterRegistry.counter(&quot;http_requests_total&quot;, &quot;method&quot;, method, &quot;path&quot;, normalizedPath, &quot;status&quot;, String.valueOf(status)).increment();</span>
+<span class="fc" id="L66">    }</span>
+
+    private String normalize(String path) {
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">        if (path == null) return &quot;/&quot;;</span>
+<span class="fc" id="L70">        return path.replaceAll(&quot;/(vend|prod|sku|wh|ord|cat|ship|usr)_[a-zA-Z0-9_-]+&quot;, &quot;/:id&quot;)</span>
+<span class="fc" id="L71">                   .replaceAll(&quot;/[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}&quot;, &quot;/:uuid&quot;);</span>
+    }
+
+    public Map&lt;String, Object&gt; getSummary() {
+        List&lt;Double&gt; snapshot;
+<span class="fc" id="L76">        synchronized (recentLatencies) {</span>
+<span class="fc" id="L77">            snapshot = new ArrayList&lt;&gt;(recentLatencies);</span>
+<span class="fc" id="L78">        }</span>
+<span class="fc" id="L79">        Collections.sort(snapshot);</span>
+<span class="fc" id="L80">        double p50 = percentile(snapshot, 0.50);</span>
+<span class="fc" id="L81">        double p95 = percentile(snapshot, 0.95);</span>
+<span class="fc" id="L82">        double p99 = percentile(snapshot, 0.99);</span>
+<span class="fc" id="L83">        long total = totalRequests.get();</span>
+<span class="fc" id="L84">        long errors = errorRequests.get();</span>
+<span class="pc bpc" id="L85" title="1 of 2 branches missed.">        double errRate = total &gt; 0 ? Math.round((errors * 10000.0) / total) / 100.0 : 0.0;</span>
+
+<span class="fc" id="L87">        long uptimeSec = Math.max(1L, (System.currentTimeMillis() - startedAtMs) / 1000L);</span>
+<span class="fc" id="L88">        long memMb = Math.round((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024.0 * 1024.0));</span>
+<span class="fc" id="L89">        double loadAvg = ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();</span>
+<span class="fc" id="L90">        java.io.File rootDisk = new java.io.File(&quot;.&quot;);</span>
+<span class="fc" id="L91">        long diskTotalMb = Math.round(rootDisk.getTotalSpace() / (1024.0 * 1024.0));</span>
+<span class="fc" id="L92">        long diskUsableMb = Math.round(rootDisk.getUsableSpace() / (1024.0 * 1024.0));</span>
+<span class="fc" id="L93">        double throughputRps = round2((double) total / Math.max(1L, uptimeSec));</span>
+
+<span class="fc" id="L95">        List&lt;Order&gt; allOrders = orderRepository.findAll();</span>
+<span class="fc" id="L96">        long validOrders = allOrders.stream()</span>
+<span class="pc bpc" id="L97" title="2 of 4 branches missed.">                .filter(o -&gt; o.getStatus() != OrderStatus.CANCELLED &amp;&amp; o.getStatus() != OrderStatus.FAILED)</span>
+<span class="fc" id="L98">                .count();</span>
+<span class="fc" id="L99">        BigDecimal totalRevenue = allOrders.stream()</span>
+<span class="pc bpc" id="L100" title="2 of 4 branches missed.">                .filter(o -&gt; o.getStatus() != OrderStatus.CANCELLED &amp;&amp; o.getStatus() != OrderStatus.FAILED)</span>
+<span class="fc" id="L101">                .map(Order::getTotalAmount)</span>
+<span class="fc" id="L102">                .reduce(BigDecimal.ZERO, BigDecimal::add);</span>
+<span class="fc" id="L103">        long lowStockAlerts = inventoryLevelRepository.findAll().stream()</span>
+<span class="fc bfc" id="L104" title="All 4 branches covered.">                .filter(l -&gt; l.getState() == InventoryState.LOW_STOCK || l.getState() == InventoryState.OUT_OF_STOCK)</span>
+<span class="fc" id="L105">                .count();</span>
+<span class="fc" id="L106">        double ordersPerMin = round2(allOrders.size() / Math.max(1.0, uptimeSec / 60.0));</span>
+
+<span class="fc" id="L108">        List&lt;Map&lt;String, Object&gt;&gt; routes = routeLatencies.entrySet().stream()</span>
+<span class="fc" id="L109">                .map(e -&gt; {</span>
+                    List&lt;Double&gt; rSnap;
+<span class="fc" id="L111">                    synchronized (e.getValue()) {</span>
+<span class="fc" id="L112">                        rSnap = new ArrayList&lt;&gt;(e.getValue());</span>
+<span class="fc" id="L113">                    }</span>
+<span class="fc" id="L114">                    Collections.sort(rSnap);</span>
+<span class="fc" id="L115">                    long rCount = routeCounts.entrySet().stream()</span>
+<span class="fc" id="L116">                            .filter(rc -&gt; rc.getKey().startsWith(e.getKey() + &quot; &quot;))</span>
+<span class="fc" id="L117">                            .mapToLong(rc -&gt; rc.getValue().get())</span>
+<span class="fc" id="L118">                            .sum();</span>
+<span class="fc" id="L119">                    long rErr = routeErrorCounts.getOrDefault(e.getKey(), new AtomicLong(0)).get();</span>
+<span class="fc" id="L120">                    Map&lt;String, Object&gt; rm = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L121">                    rm.put(&quot;route&quot;, e.getKey());</span>
+<span class="fc" id="L122">                    rm.put(&quot;count&quot;, rCount);</span>
+<span class="fc" id="L123">                    rm.put(&quot;errors&quot;, rErr);</span>
+<span class="fc" id="L124">                    rm.put(&quot;p50Ms&quot;, round2(percentile(rSnap, 0.50)));</span>
+<span class="fc" id="L125">                    rm.put(&quot;p95Ms&quot;, round2(percentile(rSnap, 0.95)));</span>
+<span class="fc" id="L126">                    rm.put(&quot;p99Ms&quot;, round2(percentile(rSnap, 0.99)));</span>
+<span class="fc" id="L127">                    return rm;</span>
+                })
+<span class="fc" id="L129">                .sorted((a, b) -&gt; Long.compare((Long) b.get(&quot;count&quot;), (Long) a.get(&quot;count&quot;)))</span>
+<span class="fc" id="L130">                .limit(15)</span>
+<span class="fc" id="L131">                .toList();</span>
+
+<span class="fc" id="L133">        Map&lt;String, Object&gt; res = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L134">        res.put(&quot;totalRequests&quot;, total);</span>
+<span class="fc" id="L135">        res.put(&quot;errorRequests&quot;, errors);</span>
+<span class="fc" id="L136">        res.put(&quot;errorRatePercent&quot;, errRate);</span>
+<span class="fc" id="L137">        res.put(&quot;uptimeSeconds&quot;, uptimeSec);</span>
+<span class="fc" id="L138">        res.put(&quot;memoryMb&quot;, memMb);</span>
+<span class="fc" id="L139">        res.put(&quot;systemMetrics&quot;, Map.of(</span>
+<span class="fc" id="L140">                &quot;memoryMb&quot;, memMb,</span>
+<span class="fc" id="L141">                &quot;cpus&quot;, Runtime.getRuntime().availableProcessors(),</span>
+<span class="fc" id="L142">                &quot;systemLoadAverage&quot;, loadAvg,</span>
+<span class="fc" id="L143">                &quot;diskTotalMb&quot;, diskTotalMb,</span>
+<span class="fc" id="L144">                &quot;diskUsableMb&quot;, diskUsableMb,</span>
+<span class="fc" id="L145">                &quot;networkThroughputRps&quot;, throughputRps</span>
+        ));
+<span class="fc" id="L147">        res.put(&quot;businessCounters&quot;, Map.of(</span>
+<span class="fc" id="L148">                &quot;totalRequests&quot;, total,</span>
+<span class="fc" id="L149">                &quot;errorRequests&quot;, errors,</span>
+<span class="fc" id="L150">                &quot;totalOrders&quot;, validOrders,</span>
+<span class="fc" id="L151">                &quot;totalRevenue&quot;, totalRevenue.doubleValue(),</span>
+<span class="fc" id="L152">                &quot;lowStockAlerts&quot;, lowStockAlerts,</span>
+<span class="fc" id="L153">                &quot;ordersPerMinute&quot;, ordersPerMin</span>
+        ));
+<span class="fc" id="L155">        res.put(&quot;latencyMs&quot;, Map.of(</span>
+<span class="fc" id="L156">                &quot;p50&quot;, round2(p50),</span>
+<span class="fc" id="L157">                &quot;p95&quot;, round2(p95),</span>
+<span class="fc" id="L158">                &quot;p99&quot;, round2(p99)</span>
+        ));
+<span class="fc" id="L160">        res.put(&quot;routes&quot;, routes);</span>
+<span class="fc" id="L161">        res.put(&quot;topRoutes&quot;, routes);</span>
+<span class="fc" id="L162">        return res;</span>
+    }
+
+    public String renderPrometheusText() {
+<span class="fc" id="L166">        StringBuilder sb = new StringBuilder();</span>
+<span class="fc" id="L167">        sb.append(&quot;# HELP commerce_http_requests_total Total HTTP API requests\n&quot;);</span>
+<span class="fc" id="L168">        sb.append(&quot;# TYPE commerce_http_requests_total counter\n&quot;);</span>
+<span class="fc" id="L169">        routeCounts.forEach((k, v) -&gt; {</span>
+<span class="fc" id="L170">            String[] parts = k.split(&quot; &quot;, 3);</span>
+<span class="pc bpc" id="L171" title="1 of 2 branches missed.">            String method = parts.length &gt; 0 ? parts[0] : &quot;GET&quot;;</span>
+<span class="pc bpc" id="L172" title="1 of 2 branches missed.">            String route = parts.length &gt; 1 ? parts[1] : &quot;/&quot;;</span>
+<span class="pc bpc" id="L173" title="1 of 2 branches missed.">            String status = parts.length &gt; 2 ? parts[2] : &quot;200&quot;;</span>
+<span class="fc" id="L174">            sb.append(&quot;commerce_http_requests_total{method=\&quot;&quot;).append(method)</span>
+<span class="fc" id="L175">              .append(&quot;\&quot;,route=\&quot;&quot;).append(route)</span>
+<span class="fc" id="L176">              .append(&quot;\&quot;,status=\&quot;&quot;).append(status).append(&quot;\&quot;} &quot;).append(v.get()).append(&quot;\n&quot;);</span>
+<span class="fc" id="L177">        });</span>
+<span class="fc" id="L178">        Map&lt;String, Object&gt; summary = getSummary();</span>
+        @SuppressWarnings(&quot;unchecked&quot;)
+<span class="fc" id="L180">        Map&lt;String, Object&gt; lat = (Map&lt;String, Object&gt;) summary.get(&quot;latencyMs&quot;);</span>
+        @SuppressWarnings(&quot;unchecked&quot;)
+<span class="fc" id="L182">        Map&lt;String, Object&gt; biz = (Map&lt;String, Object&gt;) summary.get(&quot;businessCounters&quot;);</span>
+        @SuppressWarnings(&quot;unchecked&quot;)
+<span class="fc" id="L184">        Map&lt;String, Object&gt; sys = (Map&lt;String, Object&gt;) summary.get(&quot;systemMetrics&quot;);</span>
+<span class="fc" id="L185">        sb.append(&quot;# HELP commerce_http_latency_p95_ms 95th percentile latency in ms\n&quot;);</span>
+<span class="fc" id="L186">        sb.append(&quot;# TYPE commerce_http_latency_p95_ms gauge\n&quot;);</span>
+<span class="fc" id="L187">        sb.append(&quot;commerce_http_latency_p95_ms &quot;).append(lat.get(&quot;p95&quot;)).append(&quot;\n&quot;);</span>
+<span class="fc" id="L188">        sb.append(&quot;commerce_http_errors_total &quot;).append(errorRequests.get()).append(&quot;\n&quot;);</span>
+<span class="fc" id="L189">        sb.append(&quot;commerce_system_memory_mb &quot;).append(summary.get(&quot;memoryMb&quot;)).append(&quot;\n&quot;);</span>
+<span class="fc" id="L190">        sb.append(&quot;commerce_system_disk_usable_mb &quot;).append(sys.get(&quot;diskUsableMb&quot;)).append(&quot;\n&quot;);</span>
+<span class="fc" id="L191">        sb.append(&quot;commerce_system_disk_total_mb &quot;).append(sys.get(&quot;diskTotalMb&quot;)).append(&quot;\n&quot;);</span>
+<span class="fc" id="L192">        sb.append(&quot;commerce_system_throughput_rps &quot;).append(sys.get(&quot;networkThroughputRps&quot;)).append(&quot;\n&quot;);</span>
+<span class="fc" id="L193">        sb.append(&quot;commerce_business_orders_total &quot;).append(biz.get(&quot;totalOrders&quot;)).append(&quot;\n&quot;);</span>
+<span class="fc" id="L194">        sb.append(&quot;commerce_business_revenue_total &quot;).append(biz.get(&quot;totalRevenue&quot;)).append(&quot;\n&quot;);</span>
+<span class="fc" id="L195">        sb.append(&quot;commerce_business_low_stock_alerts &quot;).append(biz.get(&quot;lowStockAlerts&quot;)).append(&quot;\n&quot;);</span>
+<span class="fc" id="L196">        return sb.toString();</span>
+    }
+
+    private double percentile(List&lt;Double&gt; sorted, double p) {
+<span class="pc bpc" id="L200" title="1 of 2 branches missed.">        if (sorted.isEmpty()) return 0.0;</span>
+<span class="fc" id="L201">        int idx = (int) Math.min(sorted.size() - 1, Math.floor(p * sorted.size()));</span>
+<span class="fc" id="L202">        return sorted.get(idx);</span>
+    }
+
+    private double round2(double v) {
+<span class="fc" id="L206">        return Math.round(v * 100.0) / 100.0;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

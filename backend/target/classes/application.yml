@@ -22,6 +22,8 @@ spring:
       enabled: false
   data:
     redis:
+      repositories:
+        enabled: false
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
@@ -61,3 +63,4 @@ app:
   redis-port: ${REDIS_PORT:6379}
   redis-password: ${REDIS_PASSWORD:}
   amqp-enabled: ${RABBITMQ_ENABLED:false}
+  mfa-enforced-roles: ${MFA_ENFORCED_ROLES:}

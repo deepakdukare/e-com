@@ -1,7 +1,10 @@
 package com.commercecore.config;
 
+import com.commercecore.domain.Enums.UserRole;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
+
+import java.util.Arrays;
 
 @Component
 @ConfigurationProperties(prefix = "app")
@@ -22,6 +25,7 @@ public class AppProperties {
     private int redisPort = 6379;
     private String redisPassword = "";
     private boolean amqpEnabled = false;
+    private String mfaEnforcedRoles = "";
 
     public String getJwtSecret() { return jwtSecret; }
     public void setJwtSecret(String jwtSecret) { this.jwtSecret = jwtSecret; }
@@ -67,4 +71,17 @@ public class AppProperties {
 
     public boolean isAmqpEnabled() { return amqpEnabled; }
     public void setAmqpEnabled(boolean amqpEnabled) { this.amqpEnabled = amqpEnabled; }
+
+    public String getMfaEnforcedRoles() { return mfaEnforcedRoles; }
+    public void setMfaEnforcedRoles(String mfaEnforcedRoles) { this.mfaEnforcedRoles = mfaEnforcedRoles; }
+
+    public boolean isMfaRequiredForRole(UserRole role) {
+        if (role == null || mfaEnforcedRoles == null || mfaEnforcedRoles.isBlank()) {
+            return false;
+        }
+        return Arrays.stream(mfaEnforcedRoles.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .anyMatch(r -> r.equalsIgnoreCase(role.name()));
+    }
 }

@@ -1,6 +1,6 @@
-com\commercecore\PostgresAndRabbitTestcontainersIT.class
 com\commercecore\EcommercePlatformIntegrationTest$2.class
 com\commercecore\JavaStackLibrariesTest.class
 com\commercecore\EcommercePlatformIntegrationTest$1.class
 com\commercecore\EcommercePlatformIntegrationTest$AuthTokens.class
 com\commercecore\EcommercePlatformIntegrationTest.class
+com\commercecore\PostgresAndRabbitTestcontainersTest.class

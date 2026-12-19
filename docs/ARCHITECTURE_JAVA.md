@@ -61,8 +61,8 @@ The platform is structured as a modular, domain-oriented Spring Boot 3 monolith 
 | API Gateway / Filter Layer | `SecurityConfig.java`, `SecurityFilters.java`, `JwtAuthFilter.java`, Nginx proxy | JWT auth, sliding-window rate limiting, double-submit CSRF, OWASP headers, CORS |
 | Business Logic Layer | `@Service` beans (`AuthService`, `ProductService`, `InventoryService`, `OrderService`, `AnalyticsService`, `AnalyticsEtlService`, `DataArchivalService`, `RbacGuard`) | Business validations, `@Transactional` orchestration, RBAC & tenant guards |
 | Data Access Layer | 17 Spring Data JPA `@Repository` interfaces (`backend/src/main/java/com/commercecore/repository/*.java`) | Hibernate 6.6.4 ORM queries, keyset cursor queries, batch lookups |
-| Infrastructure Layer | `CacheService`, `RedisRespClient`, `DomainEventBus`, `OrderEventAsyncSubscriber`, `ObjectStorageService`, `MetricsRegistry`, `JsonLogLayout` | Redis/in-memory cache, async outbox events, object storage, metrics, JSON logs |
-| Persistence Layer | H2 (PG mode local), PostgreSQL 15 (`application-prod.yml`, `docker-compose.yml`), Redis 7 (`RedisRespClient`), local/S3 tenant directories | ACID storage, indexing, tenant isolation |
+| Infrastructure Layer | `CacheService`, `RedisCacheClient` (`StringRedisTemplate`), `DomainEventBus`, `AmqpMessagingConfig`, `OrderEventAsyncSubscriber`, `ObjectStorageService` (`S3Client`), `MetricsRegistry`, `JsonLogLayout` | Spring Data Redis / in-memory cache, Spring AMQP / async outbox events, AWS SDK S3 / local storage, metrics, JSON logs |
+| Persistence Layer | H2 (PG mode local), PostgreSQL 15 (`application-prod.yml`, `docker-compose.yml`), Redis 7 (`Spring Data Redis`), RabbitMQ (`Spring AMQP`), AWS S3 / local tenant directories | ACID storage, indexing, tenant isolation |
 
 ### 2.3 Multi-Tenant Architecture
 
@@ -378,11 +378,11 @@ public ResponseEntity<Map<String, Object>> createProduct(@AuthenticationPrincipa
 | ORM | Prisma | **Spring Data JPA / Hibernate 6.6.4** | `backend/pom.xml`, `repository/*.java` |
 | Schema Migrations | Prisma Migrate | **Hibernate `ddl-auto` + manual SQL (`rls.sql`, `partitioning.sql`)**; **Flyway/Liquibase**: *Planned* | `application.yml`, `application-prod.yml` |
 | Database | PostgreSQL 15 | **H2 (PG mode) local/test + PostgreSQL 15 (`org.postgresql`) `prod`** | `application.yml`, `application-prod.yml`, `docker-compose.yml` |
-| Cache Layer | Redis 7 | **`RedisRespClient` (RESP2 TCP over socket) + `CacheService` in-memory fallback**; **Spring Data Redis / Lettuce**: *Target state* | `RedisRespClient.java`, `CacheService.java`, `docker-compose.yml` |
-| Message Queue | RabbitMQ / AWS SQS | **In-process `DomainEventBus` + `CompletableFuture` async handlers**; **RabbitMQ/SQS runtime SDK**: *Planned / Target state* (`aws_sqs_queue` in TF) | `DomainEventBus.java`, `OrderEventAsyncSubscriber.java`, `infra/terraform/main.tf` |
-| Search Engine | Elasticsearch 8 | **PostgreSQL native `to_tsvector` GIN FTS + H2 multi-token SQL search**; **Elasticsearch 8**: *Not used / Target state* | `ProductRepository.java`, `ProductService.java`, `db/rls.sql` |
-| File Storage | AWS S3 | **`ObjectStorageService` local tenant folder + `S3_BUCKET` hook** (`aws_s3_bucket` in TF); **AWS S3 Java SDK**: *Target state* | `ObjectStorageService.java`, `infra/terraform/main.tf` |
-| Backend Testing | Jest | **JUnit 5 + Mockito + Spring Boot Test (`MockMvc`) + Spring Security Test**; **Testcontainers**: *Planned* | `backend/pom.xml`, `EcommercePlatformIntegrationTest.java` |
+| Cache Layer | Redis 7 | **Spring Data Redis 3.4 / Lettuce (`RedisCacheClient` + `StringRedisTemplate`) + `CacheService` in-memory fallback** | `backend/pom.xml`, `RedisCacheClient.java`, `CacheService.java`, `docker-compose.yml` |
+| Message Queue | RabbitMQ / AWS SQS | **Spring AMQP (`spring-boot-starter-amqp`, `RabbitTemplate` + `@RabbitListener`)** with in-JVM async fallback (`DomainEventBus`, `OrderEventAsyncSubscriber`) | `backend/pom.xml`, `AmqpMessagingConfig.java`, `DomainEventBus.java`, `docker-compose.yml` |
+| Search Engine | Elasticsearch 8 | **PostgreSQL native `to_tsvector` GIN FTS + H2 multi-token SQL search**; **Elasticsearch 8**: *Not used* | `ProductRepository.java`, `ProductService.java`, `db/rls.sql` |
+| File Storage | AWS S3 | **AWS SDK for Java v2 (`software.amazon.awssdk:s3`, `S3Client.putObject`)** + local tenant folder fallback (`aws_s3_bucket` in TF) | `backend/pom.xml`, `ObjectStorageService.java`, `infra/terraform/main.tf` |
+| Backend Testing | Jest | **JUnit 5 + Mockito + Spring Boot Test (`MockMvc`) + Spring Security Test + `spring-rabbit-test` + Testcontainers (`postgresql`, `rabbitmq`, `junit-jupiter`)** | `backend/pom.xml`, `EcommercePlatformIntegrationTest.java`, `JavaStackLibrariesTest.java`, `PostgresAndRabbitTestcontainersTest.java` |
 
 ### 6.2 Frontend Technology Stack (`frontend/package.json`)
 
@@ -405,7 +405,7 @@ public ResponseEntity<Map<String, Object>> createProduct(@AuthenticationPrincipa
 | CI/CD | `.github/workflows/ci.yml` | `mvn -B verify`, Trivy FS, optional SonarQube, Vitest/Vite build, blocking `npm audit`, GHCR Docker push, `kubectl` rollout/rollback, optional ZAP DAST |
 | Monitoring | `MetricsRegistry.java`, `/metrics`, `infra/monitoring/{prometheus.yml,alert-rules.yml,alertmanager.yml,grafana-dashboard.json}` | Micrometer + custom Prometheus gauges/counters |
 | Logging | `JsonLogLayout.java`, `logback-spring.xml`, `infra/monitoring/logstash.conf` | JSON-lines logging (`./logs/application.jsonl`) with `requestId` MDC |
-| Static Analysis & Coverage | `sonar-project.properties` | SonarQube configured; **Checkstyle** & **JaCoCo** *Planned* (not in `backend/pom.xml`) |
+| Static Analysis & Coverage | `sonar-project.properties`, `backend/pom.xml` (`jacoco-maven-plugin`) | SonarQube configured + **JaCoCo `0.8.12`** `prepare-agent`, `report`, and `80%` `LINE` coverage `check` enforced on `mvn verify`; **Checkstyle**: *Planned* |
 | APM | *(None in repo)* | **DataDog / New Relic JVM agent**: *Target state* |
 | IaC | `infra/terraform/main.tf` | VPC, private AZ subnets, Multi-AZ RDS + `us-west-2` + `eu-west-1` replicas, 3-node Redis 7, S3, KMS, SQS, EKS cluster & node group |
 
@@ -445,7 +445,7 @@ Uses **Spring IoC container** constructor injection across all `@RestController`
 
 | Cache Layer | Implemented Mechanism | TTL | Invalidation |
 |---|---|---|---|
-| Shared / App Cache | `RedisRespClient` (`SETEX`/`SCAN`/`DEL`) + `CacheService` fallback | 1 hour (`products`, `vendors`, `categories`), 30 min (`analytics`) | `invalidatePrefix(...)` on writes |
+| Shared / App Cache | `RedisCacheClient` (`StringRedisTemplate` via Spring Data Redis / Lettuce) + `CacheService` fallback | 1 hour (`products`, `vendors`, `categories`), 30 min (`analytics`) | `invalidatePrefix(...)` on writes |
 | CDN / Static Cache | `frontend/nginx.conf` static asset headers (`24h`, `immutable`) | 24 hours | Asset hashing via Vite (`[hash].js`) *(External CDN provider: Target state)* |
 | Client-side Cache | `clientCache` in `frontend/src/api/client.ts` | Configurable (`VITE_CLIENT_CACHE_TTL_MS`, 60s default) | Cleared on any non-GET mutation or token change |
 
@@ -468,7 +468,7 @@ Uses **Spring IoC container** constructor injection across all `@RestController`
 
 ### 8.4 Horizontal Scalability
 
-- Stateless `SessionCreationPolicy.STATELESS` API services (`SecurityConfig.java`), DB-backed rotated JWT keys (`jwt_keys`), Redis rate-limiting/caching (`RedisRespClient`), Kubernetes HPA (`minReplicas: 3`, `maxReplicas: 10`, CPU 70%, memory 80%), and dedicated headless Worker pods (`worker-deployment.yaml`).
+- Stateless `SessionCreationPolicy.STATELESS` API services (`SecurityConfig.java`), DB-backed rotated JWT keys (`jwt_keys`), Spring Data Redis rate-limiting/caching (`RedisCacheClient`), Spring AMQP event bus (`AmqpMessagingConfig`), Kubernetes HPA (`minReplicas: 3`, `maxReplicas: 10`, CPU 70%, memory 80%), and dedicated headless Worker pods (`worker-deployment.yaml`).
 
 ---
 
@@ -486,7 +486,7 @@ Uses **Spring IoC container** constructor injection across all `@RestController`
 - Default-deny Spring Security filter chain + RBAC permission & tenant/warehouse scoping (`RbacGuard`)
 - Trivy FS vulnerability scan (`CRITICAL,HIGH`) & blocking `npm audit --audit-level=high` in `.github/workflows/ci.yml`
 - SonarQube static analysis (`sonar-project.properties`) & OWASP ZAP DAST baseline job (`.github/workflows/ci.yml`)
-- **Checkstyle & JaCoCo coverage enforcement**: *Planned / Target state*
+- **JaCoCo `0.8.12`** coverage report & `80%` line gate (`backend/pom.xml`); **Checkstyle**: *Planned*
 
 ### 9.3 Access Control & Compliance
 
@@ -555,12 +555,12 @@ This section enumerates **every discrepancy** between the original specification
 
 1. **Database Migrations (Flyway / Liquibase — *Planned*)**: Hibernate `ddl-auto` updates/validates entity tables, while `db/rls.sql` and `db/partitioning.sql` are standalone SQL files rather than versioned Flyway/Liquibase migrations executed automatically by Spring Boot.
 2. **Table Partitioning & Nightly `VACUUM ANALYZE` (*Target state*)**: `partitioning.sql` creates separate `partitioned_analytics.*_part` tables; live JPA entities still read/write unpartitioned `public.*` tables.
-3. **External Message Broker (`RabbitMQ / AWS SQS` — *Planned / Target state*)**: `DomainEventBus` + `OrderEventAsyncSubscriber` use JVM `CompletableFuture.runAsync` and `notification_outbox`; `aws_sqs_queue` is declared in Terraform, with no Spring AMQP or AWS SQS runtime client yet.
-4. **AWS S3 SDK Uploads & CDN Distribution (*Target state*)**: `ObjectStorageService` persists tenant objects locally under `./data/object-storage/{tenantId}/` and formats `s3://` URIs when `S3_BUCKET` is set, without AWS SDK SigV4 `PutObject` calls.
-5. **External Redis 7 Runtime & Read Replicas (*Env-dependent*)**: Both `RedisRespClient` (RESP2 TCP) and `RlsDataSourceConfig` (`READ_REPLICA_URL`) work when `REDIS_HOST` / `READ_REPLICA_URL` point to live instances, but local dev runs with single-node H2 and in-memory `CacheService`.
+3. **External Message Broker Runtime (`Spring AMQP / RabbitMQ` — *Env-dependent*)**: Spring AMQP (`AmqpMessagingConfig`, `RabbitTemplate`, `@RabbitListener`) and `docker-compose.yml` `rabbitmq` service are wired in code; local dev without Docker falls back to `DomainEventBus` in-JVM async handlers (`notification_outbox`), while `aws_sqs_queue` is declared in Terraform.
+4. **AWS SDK S3 Uploads & CDN Distribution (*Env-dependent / Target state*)**: `ObjectStorageService` uses **AWS SDK for Java v2 (`S3Client.putObject`)** whenever `S3_BUCKET` is configured (falling back to `./data/object-storage/{tenantId}/` offline); CloudFront CDN provider remains external infra.
+5. **External Redis 7 Runtime & Read Replicas (*Env-dependent*)**: Both **Spring Data Redis (`RedisCacheClient` + `StringRedisTemplate`)** and `RlsDataSourceConfig` (`READ_REPLICA_URL`) work when `REDIS_HOST` / `READ_REPLICA_URL` point to live instances, while local dev runs with single-node H2 and in-memory `CacheService`.
 6. **Dedicated OLAP Warehouse (`Sec 4.4.3` — *Target state*)**: `AnalyticsEtlService` populates daily `analytics_daily_snapshots`, while detailed drill-down analytics still query primary OLTP tables.
 7. **Live Stripe Gateway SDK (`Sec 4.3` / `9.4`)**: Uses raw `java.net.http.HttpClient` against Stripe `/v1/payment_intents` only when `STRIPE_API_KEY` is provided, defaulting to deterministic local sandbox vault; `capture` and `refund` do not yet call live Stripe REST endpoints.
-8. **Code Quality & Test Tooling (`JaCoCo 90%`, `Checkstyle`, `Testcontainers` — *Planned*)**: None of these Maven plugins/dependencies are present in `backend/pom.xml`, so CI cannot enforce a 90% coverage gate offline; SonarQube & OWASP ZAP CI steps require external `SONAR_TOKEN` and `STAGING_BASE_URL` secrets.
+8. **Code Quality & Test Tooling (`JaCoCo`, `Testcontainers`, `Checkstyle`)**: **JaCoCo `0.8.12`** (generating reports & enforcing an `80%` `LINE` coverage gate in `backend/pom.xml`, measured at **82.33%**) and **Testcontainers** (`PostgreSQLContainer` + `RabbitMQContainer`) are configured and run via `mvn verify` (Docker required for Testcontainers execution); **Checkstyle** remains *Planned*, and SonarQube / OWASP ZAP CI steps require external `SONAR_TOKEN` / `STAGING_BASE_URL` secrets.
 9. **Mandatory MFA Enforcement (`Sec 9.3`)**: TOTP MFA setup UI and login verification are implemented cleanly, but seeded/admin accounts default to `mfaEnabled = false`.
 10. **Strict Bean Validation DTOs (`Sec 5.1` / `5.3`)**: `GlobalExceptionHandler` handles `MethodArgumentNotValidException`, yet several controllers still accept untyped `Map<String, Object>` bodies validated imperatively in services rather than `@Valid` DTO records.
 11. **HashiCorp Vault & APM Agents (`Sec 6.3` / `9.1` — *Target state*)**: Secrets are read from environment variables/K8s `Secret` with no Vault client; Prometheus + JSON logs exist, while DataDog/New Relic agents and live ELK/Grafana containers are not deployed locally.

@@ -78,6 +78,10 @@ public class AuthService {
         if (!user.isActive() || !passwordEncoder.matches(password, user.getPasswordHash())) {
             throw ApiException.unauthorized("Invalid email or password");
         }
+        if (props.isMfaRequiredForRole(user.getRole()) && !user.isMfaEnabled()) {
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "MFA_ENROLLMENT_REQUIRED",
+                    "MFA enrollment is mandatory for " + user.getRole() + " in this profile");
+        }
         if (user.isMfaEnabled()) {
             if (mfaCode == null || mfaCode.isBlank()) {
                 throw new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, "MFA_REQUIRED", "MFA verification code is required");

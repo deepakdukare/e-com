@@ -1,10 +1,12 @@
 package com.commercecore.controller;
 
+import com.commercecore.dto.ProductDtos.*;
 import com.commercecore.exception.GlobalExceptionHandler;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.RbacGuard;
 import com.commercecore.service.ProductService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -12,7 +14,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.math.BigDecimal;
 import java.util.Map;
 
 @RestController
@@ -78,10 +79,10 @@ public class ProductController {
     @PostMapping("/products/import")
     public ResponseEntity<Map<String, Object>> importCsv(@AuthenticationPrincipal AuthPrincipal user,
                                                          @PathVariable("id") String vendorId,
-                                                         @RequestBody Map<String, String> body,
+                                                         @Valid @RequestBody ImportCsvRequest body,
                                                          HttpServletRequest request) {
         Map<String, Object> res = productService.importCsv(
-                user, vendorId, body.get("csv"),
+                user, vendorId, body.csv(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(res);
     }
@@ -89,10 +90,10 @@ public class ProductController {
     @PostMapping("/products")
     public ResponseEntity<Map<String, Object>> createProduct(@AuthenticationPrincipal AuthPrincipal user,
                                                              @PathVariable("id") String vendorId,
-                                                             @RequestBody Map<String, Object> body,
+                                                             @Valid @RequestBody CreateProductRequest body,
                                                              HttpServletRequest request) {
         Map<String, Object> created = productService.createProduct(
-                user, vendorId, body,
+                user, vendorId, body.toServiceMap(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
@@ -110,10 +111,10 @@ public class ProductController {
     public Map<String, Object> updateProduct(@AuthenticationPrincipal AuthPrincipal user,
                                              @PathVariable("id") String vendorId,
                                              @PathVariable String productId,
-                                             @RequestBody Map<String, Object> body,
+                                             @Valid @RequestBody UpdateProductRequest body,
                                              HttpServletRequest request) {
         return productService.updateProduct(
-                user, vendorId, productId, body,
+                user, vendorId, productId, body.toServiceMap(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
     }
 
@@ -131,10 +132,10 @@ public class ProductController {
     public ResponseEntity<Map<String, Object>> addSku(@AuthenticationPrincipal AuthPrincipal user,
                                                       @PathVariable("id") String vendorId,
                                                       @PathVariable String productId,
-                                                      @RequestBody Map<String, Object> body,
+                                                      @Valid @RequestBody AddSkuRequest body,
                                                       HttpServletRequest request) {
         Map<String, Object> sku = productService.addSku(
-                user, vendorId, productId, body,
+                user, vendorId, productId, body.toServiceMap(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(sku);
     }
@@ -143,12 +144,10 @@ public class ProductController {
     public Map<String, Object> updateSkuPrice(@AuthenticationPrincipal AuthPrincipal user,
                                               @PathVariable("id") String vendorId,
                                               @PathVariable String skuId,
-                                              @RequestBody Map<String, Object> body,
+                                              @Valid @RequestBody UpdateSkuPriceRequest body,
                                               HttpServletRequest request) {
-        BigDecimal price = body.get("price") != null ? new BigDecimal(String.valueOf(body.get("price"))) : null;
-        String reason = body.get("reason") != null ? String.valueOf(body.get("reason")) : null;
         return productService.updateSkuPrice(
-                user, vendorId, skuId, price, reason,
+                user, vendorId, skuId, body.price(), body.reason(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
     }
 

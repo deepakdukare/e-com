@@ -30,6 +30,11 @@ C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\domain\User.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\domain\Vendor.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\domain\Warehouse.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\dto\AuthDtos.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\dto\InventoryDtos.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\dto\OrderDtos.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\dto\ProductDtos.java
+C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\dto\VendorDtos.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\EcommercePlatformApplication.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\events\DomainEventBus.java
 C:\Users\deepa\Desktop\deep agency\e-com\backend\src\main\java\com\commercecore\events\OrderEventAsyncSubscriber.java

@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VendorController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.controller</a> &gt; <span class="el_source">VendorController.java</span></div><h1>VendorController.java</h1><pre class="source lang-java linenums">package com.commercecore.controller;
+
+import com.commercecore.domain.Category;
+import com.commercecore.domain.Enums.UserRole;
+import com.commercecore.domain.Vendor;
+import com.commercecore.domain.Warehouse;
+import com.commercecore.events.DomainEventBus;
+import com.commercecore.exception.ApiException;
+import com.commercecore.exception.GlobalExceptionHandler;
+import com.commercecore.infrastructure.CacheService;
+import com.commercecore.repository.CategoryRepository;
+import com.commercecore.repository.VendorRepository;
+import com.commercecore.repository.WarehouseRepository;
+import com.commercecore.security.AuthPrincipal;
+import com.commercecore.security.RbacGuard;
+import com.commercecore.security.SecurityFilters;
+import com.commercecore.service.AuthService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+
+@RestController
+@RequestMapping({&quot;/api/v1&quot;, &quot;/api/v2&quot;})
+public class VendorController {
+
+    private final VendorRepository vendorRepo;
+    private final WarehouseRepository warehouseRepo;
+    private final CategoryRepository categoryRepo;
+    private final AuthService authService;
+    private final RbacGuard rbacGuard;
+    private final DomainEventBus eventBus;
+    private final CacheService cacheService;
+    private final ObjectMapper objectMapper;
+
+    public VendorController(VendorRepository vendorRepo,
+                            WarehouseRepository warehouseRepo,
+                            CategoryRepository categoryRepo,
+                            AuthService authService,
+                            RbacGuard rbacGuard,
+                            DomainEventBus eventBus,
+                            CacheService cacheService,
+<span class="fc" id="L47">                            ObjectMapper objectMapper) {</span>
+<span class="fc" id="L48">        this.vendorRepo = vendorRepo;</span>
+<span class="fc" id="L49">        this.warehouseRepo = warehouseRepo;</span>
+<span class="fc" id="L50">        this.categoryRepo = categoryRepo;</span>
+<span class="fc" id="L51">        this.authService = authService;</span>
+<span class="fc" id="L52">        this.rbacGuard = rbacGuard;</span>
+<span class="fc" id="L53">        this.eventBus = eventBus;</span>
+<span class="fc" id="L54">        this.cacheService = cacheService;</span>
+<span class="fc" id="L55">        this.objectMapper = objectMapper;</span>
+<span class="fc" id="L56">    }</span>
+
+    @GetMapping(&quot;/categories&quot;)
+    public Map&lt;String, Object&gt; listCategories(@AuthenticationPrincipal AuthPrincipal user) {
+<span class="fc" id="L60">        rbacGuard.requireAuthenticated(user);</span>
+<span class="pc bpc" id="L61" title="2 of 4 branches missed.">        String scopeKey = (user.isAdmin() || user.isCustomer()) ? &quot;all&quot; : user.tenantId();</span>
+<span class="fc" id="L62">        return cacheService.getOrCompute(&quot;categories:&quot; + scopeKey, 3_600_000L, () -&gt; {</span>
+<span class="pc bpc" id="L63" title="2 of 4 branches missed.">            List&lt;Category&gt; flat = (user.isAdmin() || user.isCustomer())</span>
+<span class="nc" id="L64">                    ? categoryRepo.findAllByOrderByNameAsc()</span>
+<span class="fc" id="L65">                    : categoryRepo.findByTenantIdOrderByNameAsc(user.tenantId());</span>
+
+<span class="fc" id="L67">            Map&lt;String, Map&lt;String, Object&gt;&gt; nodes = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">            for (Category c : flat) {</span>
+<span class="fc" id="L69">                Map&lt;String, Object&gt; node = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L70">                node.put(&quot;id&quot;, c.getId());</span>
+<span class="fc" id="L71">                node.put(&quot;tenantId&quot;, c.getTenantId());</span>
+<span class="fc" id="L72">                node.put(&quot;name&quot;, c.getName());</span>
+<span class="fc" id="L73">                node.put(&quot;slug&quot;, c.getSlug());</span>
+<span class="fc" id="L74">                node.put(&quot;parentId&quot;, c.getParentId());</span>
+<span class="fc" id="L75">                node.put(&quot;description&quot;, c.getDescription());</span>
+<span class="fc" id="L76">                node.put(&quot;_links&quot;, Map.of(</span>
+<span class="fc" id="L77">                        &quot;self&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/categories&quot;),</span>
+<span class="fc" id="L78">                        &quot;collection&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/categories&quot;)</span>
+                ));
+<span class="fc" id="L80">                node.put(&quot;children&quot;, new ArrayList&lt;Map&lt;String, Object&gt;&gt;());</span>
+<span class="fc" id="L81">                nodes.put(c.getId(), node);</span>
+<span class="fc" id="L82">            }</span>
+
+<span class="fc" id="L84">            List&lt;Map&lt;String, Object&gt;&gt; tree = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">            for (Map&lt;String, Object&gt; node : nodes.values()) {</span>
+<span class="fc" id="L86">                String pid = (String) node.get(&quot;parentId&quot;);</span>
+<span class="pc bpc" id="L87" title="1 of 4 branches missed.">                if (pid != null &amp;&amp; nodes.containsKey(pid)) {</span>
+                    @SuppressWarnings(&quot;unchecked&quot;)
+<span class="fc" id="L89">                    List&lt;Map&lt;String, Object&gt;&gt; children = (List&lt;Map&lt;String, Object&gt;&gt;) nodes.get(pid).get(&quot;children&quot;);</span>
+<span class="fc" id="L90">                    children.add(node);</span>
+<span class="fc" id="L91">                } else {</span>
+<span class="fc" id="L92">                    tree.add(node);</span>
+                }
+<span class="fc" id="L94">            }</span>
+<span class="fc" id="L95">            return Map.of(&quot;data&quot;, flat.stream().map(this::toCategoryDto).toList(), &quot;tree&quot;, tree);</span>
+        });
+    }
+
+    @PostMapping(&quot;/categories&quot;)
+    public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; createCategory(@AuthenticationPrincipal AuthPrincipal user,
+                                                              @RequestBody Map&lt;String, String&gt; body,
+                                                              HttpServletRequest request) {
+<span class="nc" id="L103">        rbacGuard.requireAnyRole(user, UserRole.ADMIN, UserRole.VENDOR_OWNER);</span>
+<span class="nc" id="L104">        String name = body.get(&quot;name&quot;);</span>
+<span class="nc" id="L105">        String slug = body.get(&quot;slug&quot;);</span>
+<span class="nc bnc" id="L106" title="All 8 branches missed.">        if (name == null || name.isBlank() || slug == null || slug.isBlank()) {</span>
+<span class="nc" id="L107">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;name and slug are required&quot;);</span>
+        }
+<span class="nc bnc" id="L109" title="All 2 branches missed.">        String tenantId = user.tenantId() != null ? user.tenantId() : &quot;platform&quot;;</span>
+<span class="nc" id="L110">        rbacGuard.enforceTenantScope(user, tenantId);</span>
+<span class="nc" id="L111">        String parentId = body.get(&quot;parentId&quot;);</span>
+<span class="nc bnc" id="L112" title="All 4 branches missed.">        if (parentId != null &amp;&amp; !parentId.isBlank()) {</span>
+<span class="nc" id="L113">            Category parent = categoryRepo.findById(parentId.trim())</span>
+<span class="nc" id="L114">                    .orElseThrow(() -&gt; ApiException.badRequest(&quot;INVALID_CATEGORY&quot;, &quot;Parent category not found&quot;));</span>
+<span class="nc bnc" id="L115" title="All 4 branches missed.">            if (!user.isAdmin() &amp;&amp; !tenantId.equals(parent.getTenantId())) {</span>
+<span class="nc" id="L116">                throw ApiException.forbidden(&quot;Cross-tenant parent category denied&quot;);</span>
+            }
+<span class="nc" id="L118">            parentId = parent.getId();</span>
+<span class="nc" id="L119">        } else {</span>
+<span class="nc" id="L120">            parentId = null;</span>
+        }
+<span class="nc bnc" id="L122" title="All 2 branches missed.">        if (categoryRepo.findByTenantIdAndSlug(tenantId, slug.trim()).isPresent()) {</span>
+<span class="nc" id="L123">            throw ApiException.conflict(&quot;CATEGORY_EXISTS&quot;, &quot;Category slug already exists&quot;);</span>
+        }
+<span class="nc" id="L125">        Category c = new Category();</span>
+<span class="nc" id="L126">        c.setId(&quot;cat_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 12));</span>
+<span class="nc" id="L127">        c.setTenantId(tenantId);</span>
+<span class="nc" id="L128">        c.setName(SecurityFilters.sanitizeHtml(name.trim()));</span>
+<span class="nc" id="L129">        c.setSlug(slug.trim().toLowerCase());</span>
+<span class="nc" id="L130">        c.setParentId(parentId);</span>
+<span class="nc" id="L131">        c.setDescription(SecurityFilters.sanitizeHtml(body.get(&quot;description&quot;)));</span>
+<span class="nc" id="L132">        categoryRepo.save(c);</span>
+<span class="nc" id="L133">        cacheService.invalidatePrefix(&quot;categories:&quot;);</span>
+
+<span class="nc" id="L135">        eventBus.publish(&quot;category.created&quot;, tenantId, user.vendorId(),</span>
+<span class="nc" id="L136">                Map.of(&quot;id&quot;, c.getId(), &quot;name&quot;, c.getName(), &quot;slug&quot;, c.getSlug()),</span>
+<span class="nc" id="L137">                user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+
+<span class="nc" id="L139">        return ResponseEntity.status(HttpStatus.CREATED).body(toCategoryDto(c));</span>
+    }
+
+    @GetMapping(&quot;/vendors&quot;)
+    public Map&lt;String, Object&gt; listVendors(@AuthenticationPrincipal AuthPrincipal user) {
+<span class="nc" id="L144">        rbacGuard.requireAuthenticated(user);</span>
+<span class="nc bnc" id="L145" title="All 4 branches missed.">        String scopeKey = (user.isAdmin() || user.isCustomer()) ? &quot;all&quot; : String.valueOf(user.vendorId());</span>
+<span class="nc" id="L146">        return cacheService.getOrCompute(&quot;vendors:&quot; + scopeKey, 3_600_000L, () -&gt; {</span>
+            List&lt;Vendor&gt; list;
+<span class="nc bnc" id="L148" title="All 4 branches missed.">            if (user.isAdmin() || user.isCustomer()) {</span>
+<span class="nc" id="L149">                list = vendorRepo.findAll();</span>
+<span class="nc bnc" id="L150" title="All 2 branches missed.">            } else if (user.vendorId() != null) {</span>
+<span class="nc" id="L151">                list = vendorRepo.findById(user.vendorId()).map(List::of).orElse(List.of());</span>
+            } else {
+<span class="nc" id="L153">                list = List.of();</span>
+            }
+<span class="nc" id="L155">            return Map.of(&quot;data&quot;, list.stream().map(this::toVendorDto).toList());</span>
+        });
+    }
+
+    @PostMapping(&quot;/vendors&quot;)
+    public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; createVendor(@AuthenticationPrincipal AuthPrincipal user,
+                                                            @RequestBody Map&lt;String, Object&gt; body,
+                                                            HttpServletRequest request) {
+<span class="nc" id="L163">        rbacGuard.requireAnyRole(user, UserRole.ADMIN);</span>
+<span class="nc bnc" id="L164" title="All 2 branches missed.">        String name = body.get(&quot;name&quot;) != null ? String.valueOf(body.get(&quot;name&quot;)) : null;</span>
+<span class="nc bnc" id="L165" title="All 2 branches missed.">        String slug = body.get(&quot;slug&quot;) != null ? String.valueOf(body.get(&quot;slug&quot;)) : null;</span>
+<span class="nc bnc" id="L166" title="All 2 branches missed.">        String email = body.get(&quot;email&quot;) != null ? String.valueOf(body.get(&quot;email&quot;)) : null;</span>
+<span class="nc bnc" id="L167" title="All 12 branches missed.">        if (name == null || name.isBlank() || slug == null || slug.isBlank() || email == null || email.isBlank()) {</span>
+<span class="nc" id="L168">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;name, slug, and email are required&quot;);</span>
+        }
+<span class="nc bnc" id="L170" title="All 2 branches missed.">        if (vendorRepo.findBySlug(slug.trim().toLowerCase()).isPresent()) {</span>
+<span class="nc" id="L171">            throw ApiException.conflict(&quot;VENDOR_EXISTS&quot;, &quot;Vendor slug already exists&quot;);</span>
+        }
+<span class="nc" id="L173">        Vendor v = new Vendor();</span>
+<span class="nc" id="L174">        String shortId = UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 8);</span>
+<span class="nc" id="L175">        v.setId(&quot;vend_&quot; + shortId);</span>
+<span class="nc" id="L176">        v.setTenantId(&quot;tenant_&quot; + shortId);</span>
+<span class="nc" id="L177">        v.setName(SecurityFilters.sanitizeHtml(name.trim()));</span>
+<span class="nc" id="L178">        v.setSlug(slug.trim().toLowerCase());</span>
+<span class="nc" id="L179">        v.setEmail(email.trim().toLowerCase());</span>
+<span class="nc bnc" id="L180" title="All 2 branches missed.">        if (body.get(&quot;settings&quot;) != null) {</span>
+            try {
+<span class="nc" id="L182">                v.setSettings(objectMapper.writeValueAsString(body.get(&quot;settings&quot;)));</span>
+<span class="nc" id="L183">            } catch (Exception ignored) {</span>
+<span class="nc" id="L184">            }</span>
+        }
+<span class="nc" id="L186">        vendorRepo.save(v);</span>
+<span class="nc" id="L187">        cacheService.invalidatePrefix(&quot;vendors:&quot;);</span>
+
+<span class="nc" id="L189">        eventBus.publish(&quot;vendor.created&quot;, v.getTenantId(), v.getId(),</span>
+<span class="nc" id="L190">                Map.of(&quot;id&quot;, v.getId(), &quot;name&quot;, v.getName(), &quot;slug&quot;, v.getSlug()),</span>
+<span class="nc" id="L191">                user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+
+<span class="nc" id="L193">        return ResponseEntity.status(HttpStatus.CREATED).body(toVendorDto(v));</span>
+    }
+
+    @GetMapping(&quot;/vendors/{id}&quot;)
+    public Map&lt;String, Object&gt; getVendor(@AuthenticationPrincipal AuthPrincipal user, @PathVariable String id) {
+<span class="fc" id="L198">        rbacGuard.enforceVendorScope(user, id, true);</span>
+<span class="pc" id="L199">        Vendor v = vendorRepo.findById(id).orElseThrow(() -&gt; ApiException.notFound(&quot;Vendor not found&quot;));</span>
+<span class="fc" id="L200">        return toVendorDto(v);</span>
+    }
+
+    @GetMapping(&quot;/vendors/{id}/warehouses&quot;)
+    public Map&lt;String, Object&gt; listWarehouses(@AuthenticationPrincipal AuthPrincipal user, @PathVariable String id) {
+<span class="fc" id="L205">        rbacGuard.enforceVendorScope(user, id, true);</span>
+<span class="fc" id="L206">        return Map.of(&quot;data&quot;, warehouseRepo.findByVendorIdOrderByCreatedAtAsc(id).stream()</span>
+<span class="fc" id="L207">                .map(this::toWarehouseDto).toList());</span>
+    }
+
+    @PostMapping(&quot;/vendors/{id}/warehouses&quot;)
+    public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; createWarehouse(@AuthenticationPrincipal AuthPrincipal user,
+                                                               @PathVariable String id,
+                                                               @RequestBody Map&lt;String, String&gt; body,
+                                                               HttpServletRequest request) {
+<span class="fc" id="L215">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_WRITE);</span>
+<span class="fc" id="L216">        rbacGuard.enforceVendorScope(user, id, false);</span>
+<span class="pc" id="L217">        Vendor v = vendorRepo.findById(id).orElseThrow(() -&gt; ApiException.notFound(&quot;Vendor not found&quot;));</span>
+<span class="fc" id="L218">        rbacGuard.enforceTenantScope(user, v.getTenantId());</span>
+
+<span class="fc" id="L220">        String name = body.get(&quot;name&quot;);</span>
+<span class="fc" id="L221">        String code = body.get(&quot;code&quot;);</span>
+<span class="pc bpc" id="L222" title="4 of 8 branches missed.">        if (name == null || name.isBlank() || code == null || code.isBlank()) {</span>
+<span class="nc" id="L223">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Warehouse name and code are required&quot;);</span>
+        }
+<span class="pc bpc" id="L225" title="1 of 2 branches missed.">        if (warehouseRepo.findByVendorIdAndCode(id, code.trim().toUpperCase()).isPresent()) {</span>
+<span class="nc" id="L226">            throw ApiException.conflict(&quot;WAREHOUSE_EXISTS&quot;, &quot;Warehouse code already exists for vendor&quot;);</span>
+        }
+<span class="fc" id="L228">        Warehouse w = new Warehouse();</span>
+<span class="fc" id="L229">        w.setId(&quot;wh_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 12));</span>
+<span class="fc" id="L230">        w.setTenantId(v.getTenantId());</span>
+<span class="fc" id="L231">        w.setVendorId(v.getId());</span>
+<span class="fc" id="L232">        w.setName(SecurityFilters.sanitizeHtml(name.trim()));</span>
+<span class="fc" id="L233">        w.setCode(code.trim().toUpperCase());</span>
+<span class="pc bpc" id="L234" title="1 of 2 branches missed.">        w.setLocation(body.get(&quot;location&quot;) != null ? SecurityFilters.sanitizeHtml(body.get(&quot;location&quot;)) : &quot;&quot;);</span>
+<span class="fc" id="L235">        warehouseRepo.save(w);</span>
+
+<span class="fc" id="L237">        eventBus.publish(&quot;warehouse.created&quot;, v.getTenantId(), v.getId(),</span>
+<span class="fc" id="L238">                Map.of(&quot;id&quot;, w.getId(), &quot;code&quot;, w.getCode(), &quot;name&quot;, w.getName()),</span>
+<span class="fc" id="L239">                user.sub(), user.email(), GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+
+<span class="fc" id="L241">        return ResponseEntity.status(HttpStatus.CREATED).body(toWarehouseDto(w));</span>
+    }
+
+    private Map&lt;String, Object&gt; toVendorDto(Vendor v) {
+<span class="fc" id="L245">        Map&lt;String, Object&gt; m = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L246">        m.put(&quot;id&quot;, v.getId());</span>
+<span class="fc" id="L247">        m.put(&quot;uuid&quot;, v.getUuid());</span>
+<span class="fc" id="L248">        m.put(&quot;tenantId&quot;, v.getTenantId());</span>
+<span class="fc" id="L249">        m.put(&quot;name&quot;, v.getName());</span>
+<span class="fc" id="L250">        m.put(&quot;slug&quot;, v.getSlug());</span>
+<span class="fc" id="L251">        m.put(&quot;email&quot;, v.getEmail());</span>
+<span class="fc" id="L252">        m.put(&quot;status&quot;, v.getStatus());</span>
+<span class="fc" id="L253">        m.put(&quot;settings&quot;, v.getSettings());</span>
+<span class="fc" id="L254">        m.put(&quot;createdAt&quot;, v.getCreatedAt().toString());</span>
+<span class="fc" id="L255">        m.put(&quot;_links&quot;, Map.of(</span>
+<span class="fc" id="L256">                &quot;self&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/vendors/&quot; + v.getId()),</span>
+<span class="fc" id="L257">                &quot;products&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/vendors/&quot; + v.getId() + &quot;/products&quot;),</span>
+<span class="fc" id="L258">                &quot;orders&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/vendors/&quot; + v.getId() + &quot;/orders&quot;),</span>
+<span class="fc" id="L259">                &quot;warehouses&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/vendors/&quot; + v.getId() + &quot;/warehouses&quot;)</span>
+        ));
+<span class="fc" id="L261">        return m;</span>
+    }
+
+    private Map&lt;String, Object&gt; toWarehouseDto(Warehouse w) {
+<span class="fc" id="L265">        Map&lt;String, Object&gt; m = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L266">        m.put(&quot;id&quot;, w.getId());</span>
+<span class="fc" id="L267">        m.put(&quot;tenantId&quot;, w.getTenantId());</span>
+<span class="fc" id="L268">        m.put(&quot;vendorId&quot;, w.getVendorId());</span>
+<span class="fc" id="L269">        m.put(&quot;name&quot;, w.getName());</span>
+<span class="fc" id="L270">        m.put(&quot;code&quot;, w.getCode());</span>
+<span class="fc" id="L271">        m.put(&quot;location&quot;, w.getLocation());</span>
+<span class="fc" id="L272">        m.put(&quot;active&quot;, w.isActive());</span>
+<span class="fc" id="L273">        m.put(&quot;createdAt&quot;, w.getCreatedAt().toString());</span>
+<span class="fc" id="L274">        m.put(&quot;_links&quot;, Map.of(</span>
+<span class="fc" id="L275">                &quot;self&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/vendors/&quot; + w.getVendorId() + &quot;/warehouses&quot;),</span>
+<span class="fc" id="L276">                &quot;vendor&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/vendors/&quot; + w.getVendorId()),</span>
+<span class="fc" id="L277">                &quot;inventory&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/inventory?warehouseId=&quot; + w.getId())</span>
+        ));
+<span class="fc" id="L279">        return m;</span>
+    }
+
+    private Map&lt;String, Object&gt; toCategoryDto(Category c) {
+<span class="fc" id="L283">        Map&lt;String, Object&gt; m = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L284">        m.put(&quot;id&quot;, c.getId());</span>
+<span class="fc" id="L285">        m.put(&quot;tenantId&quot;, c.getTenantId());</span>
+<span class="fc" id="L286">        m.put(&quot;name&quot;, c.getName());</span>
+<span class="fc" id="L287">        m.put(&quot;slug&quot;, c.getSlug());</span>
+<span class="fc" id="L288">        m.put(&quot;parentId&quot;, c.getParentId());</span>
+<span class="fc" id="L289">        m.put(&quot;description&quot;, c.getDescription());</span>
+<span class="fc" id="L290">        m.put(&quot;_links&quot;, Map.of(</span>
+<span class="fc" id="L291">                &quot;self&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/categories&quot;),</span>
+<span class="fc" id="L292">                &quot;collection&quot;, Map.of(&quot;href&quot;, &quot;/api/v1/categories&quot;)</span>
+        ));
+<span class="fc" id="L294">        return m;</span>
+    }
+
+    @PostMapping(&quot;/vendors/{id}/users&quot;)
+    public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; provisionUser(@AuthenticationPrincipal AuthPrincipal user,
+                                                             @PathVariable String id,
+                                                             @RequestBody Map&lt;String, Object&gt; body,
+                                                             HttpServletRequest request) {
+<span class="fc" id="L302">        Map&lt;String, Object&gt; created = authService.provisionVendorUser(</span>
+<span class="fc" id="L303">                user, id, body, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+<span class="fc" id="L304">        return ResponseEntity.status(HttpStatus.CREATED).body(created);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

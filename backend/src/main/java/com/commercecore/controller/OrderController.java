@@ -1,9 +1,11 @@
 package com.commercecore.controller;
 
+import com.commercecore.dto.OrderDtos.*;
 import com.commercecore.exception.GlobalExceptionHandler;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.service.OrderService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,10 +27,10 @@ public class OrderController {
     @PostMapping("/vendors/{id}/orders")
     public ResponseEntity<Map<String, Object>> createOrder(@AuthenticationPrincipal AuthPrincipal user,
                                                            @PathVariable("id") String vendorId,
-                                                           @RequestBody Map<String, Object> body,
+                                                           @Valid @RequestBody CreateOrderRequest body,
                                                            HttpServletRequest request) {
         Map<String, Object> created = orderService.createOrder(
-                user, vendorId, body,
+                user, vendorId, body.toServiceMap(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
@@ -58,10 +60,10 @@ public class OrderController {
     public Map<String, Object> updateStatus(@AuthenticationPrincipal AuthPrincipal user,
                                             @PathVariable("id") String vendorId,
                                             @PathVariable String orderId,
-                                            @RequestBody Map<String, String> body,
+                                            @Valid @RequestBody UpdateOrderStatusRequest body,
                                             HttpServletRequest request) {
         return orderService.updateOrderStatus(
-                user, vendorId, orderId, body.get("status"),
+                user, vendorId, orderId, body.status(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
     }
 
@@ -79,10 +81,10 @@ public class OrderController {
     public ResponseEntity<Map<String, Object>> createShipment(@AuthenticationPrincipal AuthPrincipal user,
                                                               @PathVariable("id") String vendorId,
                                                               @PathVariable String orderId,
-                                                              @RequestBody Map<String, String> body,
+                                                              @Valid @RequestBody CreateShipmentRequest body,
                                                               HttpServletRequest request) {
         Map<String, Object> res = orderService.createShipment(
-                user, vendorId, orderId, body.get("carrier"), body.get("trackingNumber"),
+                user, vendorId, orderId, body.carrier(), body.trackingNumber(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(res);
     }

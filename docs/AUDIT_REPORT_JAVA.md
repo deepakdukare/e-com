@@ -171,10 +171,10 @@ Because [ARCHITECTURE_JAVA.md](./ARCHITECTURE_JAVA.md) documents the **Java 21 /
 | Framework | Spring Boot 3.4.1 (Web, Security, WebSocket, Actuator) | `backend/pom.xml:6-48`, `EcommercePlatformApplication.java` | Implemented |
 | ORM | Spring Data JPA / Hibernate 6.6.4 | `backend/pom.xml:30-32`, 17 `JpaRepository` interfaces | Implemented |
 | Database | PostgreSQL 15 prod + H2 PG-mode local | `application.yml:7-11`, `application-prod.yml:7-15`, `docker-compose.yml` | Partial *(H2 locally; Postgres 15 unrun locally)* |
-| Cache Layer | Redis 7 (`RedisRespClient`) + in-memory fallback | `RedisRespClient.java:24-160`, `CacheService.java:19-68` | Partial *(local mode `in-memory-lru`)* |
-| Message Queue | `DomainEventBus` + async outbox (`RabbitMQ/SQS` *Planned*) | `DomainEventBus.java`, `OrderEventAsyncSubscriber.java`, TF `aws_sqs_queue` | Partial *(no AMQP/SQS runtime client)* |
+| Cache Layer | Redis 7 (`Spring Data Redis` + `StringRedisTemplate`) + in-memory fallback | `backend/pom.xml`, `RedisCacheClient.java`, `CacheService.java`, `JavaStackLibrariesTest.java` | Partial *(Spring Data Redis verified via Mockito; local mode `in-memory-lru`)* |
+| Message Queue | Spring AMQP (`RabbitTemplate` + `@RabbitListener`) + async outbox | `backend/pom.xml`, `AmqpMessagingConfig.java`, `DomainEventBus.java`, `OrderEventAsyncSubscriber.java`, `docker-compose.yml` | Partial *(Spring AMQP wired & Mockito-tested; no local broker running without Docker)* |
 | Search | PostgreSQL `to_tsvector` GIN + multi-token SQL fallback | `ProductRepository.java:44-52`, `ProductService.java:132-162` | Partial *(PG `to_tsvector` untested live locally)* |
-| Object Storage | `ObjectStorageService` tenant bucket (`S3 SDK` *Target*) | `ObjectStorageService.java:15-54`, TF `aws_s3_bucket` | Partial *(local filesystem write only)* |
+| Object Storage | AWS SDK for Java v2 (`S3Client`) + tenant bucket fallback | `backend/pom.xml`, `ObjectStorageService.java`, `JavaStackLibrariesTest.java`, TF `aws_s3_bucket` | Partial *(AWS SDK S3Client verified via Mockito; local mode `local-tenant-bucket`)* |
 | Frontend Framework | React `^18.3.1` + TS `^5.7.2` + Vite `^6.0.6` | `frontend/package.json:16-17,32-33` | Implemented |
 | State Management | Redux Toolkit `^2.5.0` | `frontend/package.json:13,19` | Implemented |
 | Styling | Tailwind CSS `^3.4.17` | `frontend/package.json:31` | Implemented |
@@ -208,7 +208,7 @@ Because [ARCHITECTURE_JAVA.md](./ARCHITECTURE_JAVA.md) documents the **Java 21 /
 
 | Feature | Status | Evidence (`path:lines`) | Notes |
 |---|---|---|---|
-| App Caching (`RedisRespClient` + `CacheService`) | Partial | `CacheService.java:19-68`, `RedisRespClient.java:58-93` | Redis wired; local dev falls back to single-node `in-memory-lru`. |
+| App Caching (`RedisCacheClient` + `CacheService`) | Partial | `CacheService.java`, `RedisCacheClient.java` | Spring Data Redis (`StringRedisTemplate`) wired; local dev falls back to single-node `in-memory-lru`. |
 | Static Asset Cache (`nginx.conf`) | Implemented | `frontend/nginx.conf:23-27` | 24h immutable headers for static chunks. |
 | Client-side TTL Cache | Implemented | `frontend/src/api/client.ts:12-120` | Caches `/vendors` & `/categories`, clears on mutations (`App.test.tsx`). |
 | Connection Pooling (HikariCP `20–100` prod) | Partial | `application-prod.yml:13-15`, `RlsDataSourceConfig.java:86-93` | HikariCP sized in `prod`; external PgBouncer *Target state*. |
@@ -230,7 +230,7 @@ Because [ARCHITECTURE_JAVA.md](./ARCHITECTURE_JAVA.md) documents the **Java 21 /
 | Dockerfiles (`backend` & `frontend`) | Implemented | `backend/Dockerfile`, `frontend/Dockerfile` | Verified multi-stage builds. |
 | Docker Compose full stack | Implemented | `docker-compose.yml:1-63` | Requires explicit secrets (`:?` fail-fast). |
 | Kubernetes API, headless Worker, Ingress & Config | Implemented | `infra/k8s/*.yaml` | Separates API & headless Worker cleanly. |
-| CI/CD Pipeline (`mvn -B verify`, Trivy, Vitest/Vite, K8s) | Partial | `.github/workflows/ci.yml`, `backend/pom.xml` | Missing JaCoCo `90%` coverage gate & Checkstyle in `pom.xml`. |
+| CI/CD Pipeline (`mvn -B verify`, Trivy, Vitest/Vite, K8s) | Partial | `.github/workflows/ci.yml`, `backend/pom.xml` | JaCoCo `0.8.12` (`80%` `LINE` gate, measured `82.33%`) enforced on `mvn verify`; Checkstyle & 90% threshold still open. |
 | Monitoring & Alerting (`/metrics` + configs) | Partial | `MetricsRegistry.java`, `infra/monitoring/*` | Exporters work live; external Grafana/Alertmanager/DataDog not running locally. |
 | JSON Logging Config (`JsonLogLayout` + Logstash conf) | Implemented | `JsonLogLayout.java:1-40`, `logback-spring.xml:1-24`, `infra/monitoring/logstash.conf` | JSON-lines output verified during tests. |
 | Terraform Infra (`VPC`, `Multi-AZ`, `us-west-2`, `DR`, `EKS`) | Implemented | `infra/terraform/main.tf:1-196` | Full topology defined. |
@@ -240,14 +240,14 @@ Because [ARCHITECTURE_JAVA.md](./ARCHITECTURE_JAVA.md) documents the **Java 21 /
 | DB TDE, AWS IAM, Ed25519 SSH | Unverifiable | `infra/terraform/main.tf:97,153-171` | Live cloud & host SSH controls. |
 | MFA (RFC 6238) & 30-min Idle Timeout | Partial | `AuthService.java`, `LoginView.tsx`, `Layout.tsx` | Optional per account rather than mandatory for Admin/Vendor roles. |
 | GDPR Export/Erasure, PCI-DSS / Stripe Webhook, SOC 2 | Partial | `AuthController.java`, `PaymentGatewayService.java`, `PaymentWebhookController.java` | Stripe `capture`/`refund` sandboxed; SOC 2 external. |
-| Test Suite (`JUnit 5 + Mockito + MockMvc` / `Vitest`) | Implemented | `EcommercePlatformIntegrationTest.java` (15 tests), `App.test.tsx` (7 tests) | Note: Testcontainers (`Planned`) not in `pom.xml`. |
+| Test Suite (`JUnit 5 + Mockito + MockMvc + Testcontainers` / `Vitest`) | Implemented | `EcommercePlatformIntegrationTest.java` (15), `JavaStackLibrariesTest.java` (3), `PostgresAndRabbitTestcontainersTest.java` (1, skips w/o Docker), `App.test.tsx` (7) | JUnit 5, Mockito, Testcontainers (Postgres + RabbitMQ), JaCoCo, & Vitest all wired. |
 
 ---
 
 ## 3. Verification & Adversarial Probe Results (Executed 2026-12-19)
 
 ### 3.1 Build & Automated Test Suites
-- **`mvnw` clean package (`$env:JAVA_HOME = "C:\Users\deepa\.m2\tools\jdk-21"; .\mvnw.cmd -B clean package`):** **PASSED** after final fix — `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` (`41.29 s` test execution, `58.080 s` total, `BUILD SUCCESS`), including `concurrentInventoryReservePreventsOversellingAndTransferRbacEnforced` (`EcommercePlatformIntegrationTest.java:1061-1113`).
+- **`mvnw` clean verify (`$env:JAVA_HOME = "C:\Users\deepa\.m2\tools\jdk-21"; .\mvnw.cmd -B clean verify`):** **PASSED** after final fix — `Tests run: 19, Failures: 0, Errors: 0, Skipped: 1` (`15` in `EcommercePlatformIntegrationTest`, `3` in `JavaStackLibrariesTest`, `1` skipped in `PostgresAndRabbitTestcontainersTest` due to Docker unavailable on host); **JaCoCo `0.8.12` coverage: `3410/4142` lines (`82.33%`), `776/1516` branches (`51.19%`), `17406/21493` instructions (`80.98%`)**, `jacoco:check` (`>= 80%` lines) passed (`01:55 min` total, `BUILD SUCCESS`).
 - **Frontend Tests (`npm test --prefix frontend`):** **PASSED** — `Test Files 1 passed (1)`, `Tests 7 passed (7)` in `1237 ms` (`21.15 s` total); no frontend files modified.
 - **Frontend Build (`npm run build --prefix frontend`):** **PASSED** — `tsc && vite build` exited `0` in `7.63 s` (dist bundle built cleanly); no frontend files modified.
 
@@ -270,11 +270,11 @@ Because [ARCHITECTURE_JAVA.md](./ARCHITECTURE_JAVA.md) documents the **Java 21 /
 | Rank | Gap Description | Category | Severity / Impact | Effort | Status |
 |---:|---|---|---|---|---|
 | **1** | **Provision & wire live PostgreSQL 15 + Redis 7 + PgBouncer + Read Replica (`READ_REPLICA_URL`) + Flyway/Liquibase migrations** | Performance / Ops / Security | **High** — activates PG RLS, `to_tsvector` GIN FTS, shared Redis cache/rate-limits, and Flyway migrations | **M** | Open |
-| **2** | **Complete live Stripe `capture`/`refund` calls & AWS S3 SDK SigV4 `PutObject`** (`PaymentGatewayService.java`, `ObjectStorageService.java`) | Functional / Ops | **High** — replaces sandbox payment capture/refund stubs and local filesystem object writes | **M** | Open |
-| **3** | **Wire RabbitMQ / AWS SQS runtime broker for `DomainEventBus` & `OrderEventAsyncSubscriber`** | Scalability / Ops | **Medium** — enables distributed multi-pod async event delivery beyond JVM threads | **M** | Open |
+| **2** | **Provision `S3_BUCKET` & complete live Stripe `capture`/`refund` HTTP calls** (`PaymentGatewayService.java`, `ObjectStorageService.java`) | Functional / Ops | **High** — AWS SDK S3 `PutObject` is wired, while Stripe `capture`/`refund` remain sandboxed | **S/M** | Open |
+| **3** | **Start live RabbitMQ runtime (`RABBITMQ_ENABLED=true`) for `DomainEventBus` & `OrderEventAsyncSubscriber`** | Scalability / Ops | **Medium** — Spring AMQP topology/listener wired; requires live RabbitMQ container outside Docker Compose | **S** | Open |
 | **4** | **Enforce mandatory MFA policy on `ADMIN` / `VENDOR_OWNER` logins** (`AuthService.java`, `DataSeeder.java`) | Security | **Medium** — closes Sec 9.3 requirement where seeded/admin accounts allow single-factor login by default | **S** | Open |
 | **5** | **Adopt typed `@Valid` Jakarta Bean Validation DTOs across all controllers** (`ProductController`, `OrderController`, `InventoryController`) | Security / API Quality | **Medium** — replaces raw `Map<String, Object>` parsing with strict schema validation | **M** | Open |
-| **6** | **Configure JaCoCo 90% coverage gate + Checkstyle + Testcontainers in `backend/pom.xml` & CI secrets** | DevOps / Quality | **Medium** — enforces Sec 10.2 90% test gate & real PG container integration tests in CI | **S** | Open |
+| **6** | **Raise JaCoCo minimum from `80%` (`82.33%` current) to `90%`, add Checkstyle in `backend/pom.xml`, & supply CI secrets** | DevOps / Quality | **Medium** — enforces Sec 10.2 90% test gate & style rules in CI | **S** | Open |
 | **7** | **Migrate JPA entities to partitioned PostgreSQL tables + run k6/JMeter load benchmarks for Sec 8.3 latency/RPS SLAs** | Performance / Scalability | **Medium** — validates `50ms–1000ms` p95 and `10,000 req/s` targets at scale | **L** | Open |
 | **8** | **Deploy ELK/Prometheus/Grafana/APM monitoring stack + HashiCorp Vault secret integration** | Ops / Observability | **Low/Medium** — transitions declarative configs (`infra/monitoring/*`) to active telemetry & dynamic secrets | **M** | Open |
 | *(Resolved)* | **Pessimistic row locking (`PESSIMISTIC_WRITE`) on `InventoryLevel` across reserve/adjust/transfer** (`InventoryLevelRepository.java:16-19`, `InventoryService.java`) | Functional / Concurrency | ~~Critical~~ **Resolved** — serialized concurrent reserves (`okCount=3, badCount=7, afterRes=15`) | **S** | **FIXED** |

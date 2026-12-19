@@ -1,9 +1,11 @@
 package com.commercecore.controller;
 
+import com.commercecore.dto.InventoryDtos.*;
 import com.commercecore.exception.GlobalExceptionHandler;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.service.InventoryService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -51,37 +53,30 @@ public class InventoryController {
     @PostMapping("/{skuId}/adjust")
     public Map<String, Object> adjust(@AuthenticationPrincipal AuthPrincipal user,
                                       @PathVariable String skuId,
-                                      @RequestBody Map<String, Object> body,
+                                      @Valid @RequestBody AdjustInventoryRequest body,
                                       HttpServletRequest request) {
         return inventoryService.adjustStock(
-                user, skuId, body,
+                user, skuId, body.toServiceMap(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
     }
 
     @PostMapping("/{skuId}/reserve")
     public Map<String, Object> reserve(@AuthenticationPrincipal AuthPrincipal user,
                                        @PathVariable String skuId,
-                                       @RequestBody Map<String, Object> body,
+                                       @Valid @RequestBody ReserveInventoryRequest body,
                                        HttpServletRequest request) {
-        String warehouseId = body.get("warehouseId") != null ? String.valueOf(body.get("warehouseId")) : null;
-        int qty = body.get("quantity") instanceof Number n ? n.intValue() : 0;
-        String refId = body.get("referenceId") != null ? String.valueOf(body.get("referenceId")) : null;
         return inventoryService.reserveStock(
-                user, skuId, warehouseId, qty, refId,
+                user, skuId, body.warehouseId(), body.quantity(), body.referenceId(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
     }
 
     @PostMapping("/{skuId}/transfer")
     public Map<String, Object> transfer(@AuthenticationPrincipal AuthPrincipal user,
                                         @PathVariable String skuId,
-                                        @RequestBody Map<String, Object> body,
+                                        @Valid @RequestBody TransferInventoryRequest body,
                                         HttpServletRequest request) {
-        String fromWh = body.get("fromWarehouseId") != null ? String.valueOf(body.get("fromWarehouseId")) : null;
-        String toWh = body.get("toWarehouseId") != null ? String.valueOf(body.get("toWarehouseId")) : null;
-        int qty = body.get("quantity") instanceof Number n ? n.intValue() : 0;
-        String reason = body.get("reason") != null ? String.valueOf(body.get("reason")) : null;
         return inventoryService.transferStock(
-                user, skuId, fromWh, toWh, qty, reason,
+                user, skuId, body.fromWarehouseId(), body.toWarehouseId(), body.quantity(), body.reason(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
     }
 }

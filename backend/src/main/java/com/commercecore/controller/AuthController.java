@@ -1,12 +1,14 @@
 package com.commercecore.controller;
 
 import com.commercecore.config.AppProperties;
+import com.commercecore.dto.AuthDtos.*;
 import com.commercecore.exception.GlobalExceptionHandler;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.RbacGuard;
 import com.commercecore.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -39,23 +41,23 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public Map<String, Object> login(@RequestBody Map<String, String> body,
+    public Map<String, Object> login(@Valid @RequestBody LoginRequest body,
                                      HttpServletRequest request,
                                      HttpServletResponse response) {
         Map<String, Object> result = authService.login(
-                body.get("email"), body.get("password"), body.get("mfaCode"),
+                body.email(), body.password(), body.mfaCode(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         attachSessionCookies(response, result);
         return result;
     }
 
     @PostMapping("/register")
-    public ResponseEntity<Map<String, Object>> register(@RequestBody Map<String, String> body,
+    public ResponseEntity<Map<String, Object>> register(@Valid @RequestBody RegisterRequest body,
                                                         HttpServletRequest request,
                                                         HttpServletResponse response) {
         Map<String, Object> result = authService.register(
-                body.get("name"), body.get("email"), body.get("password"),
-                body.get("role"), body.get("vendorId"),
+                body.name(), body.email(), body.password(),
+                body.role(), body.vendorId(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         attachSessionCookies(response, result);
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
@@ -63,11 +65,11 @@ public class AuthController {
 
     @PostMapping("/refresh")
     public Map<String, Object> refresh(@CookieValue(value = "refreshToken", required = false) String cookieToken,
-                                       @RequestBody(required = false) Map<String, String> body,
+                                       @RequestBody(required = false) RefreshRequest body,
                                        HttpServletRequest request,
                                        HttpServletResponse response) {
-        String token = (body != null && body.get("refreshToken") != null && !body.get("refreshToken").isBlank())
-                ? body.get("refreshToken")
+        String token = (body != null && body.refreshToken() != null && !body.refreshToken().isBlank())
+                ? body.refreshToken()
                 : cookieToken;
         Map<String, Object> result = authService.refresh(
                 token, GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
@@ -77,9 +79,9 @@ public class AuthController {
 
     @PostMapping("/logout")
     public Map<String, Boolean> logout(@CookieValue(value = "refreshToken", required = false) String cookieToken,
-                                       @RequestBody(required = false) Map<String, String> body,
+                                       @RequestBody(required = false) LogoutRequest body,
                                        HttpServletResponse response) {
-        String token = (body != null && body.get("refreshToken") != null) ? body.get("refreshToken") : cookieToken;
+        String token = (body != null && body.refreshToken() != null) ? body.refreshToken() : cookieToken;
         authService.logout(token);
         setCookie(response, "refreshToken", "", true, "/api", 0);
         return Map.of("success", true);
@@ -93,10 +95,10 @@ public class AuthController {
 
     @PutMapping("/me")
     public Map<String, Object> updateMe(@AuthenticationPrincipal AuthPrincipal user,
-                                        @RequestBody Map<String, String> body,
+                                        @Valid @RequestBody UpdateProfileRequest body,
                                         HttpServletRequest request) {
         AuthPrincipal updated = authService.updateProfile(
-                user, body.get("name"),
+                user, body.name(),
                 GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());
         return Map.of("user", authService.principalToMap(updated));
     }
@@ -130,8 +132,8 @@ public class AuthController {
 
     @PostMapping("/mfa/verify")
     public Map<String, Object> verifyMfa(@AuthenticationPrincipal AuthPrincipal user,
-                                         @RequestBody Map<String, String> body) {
-        return authService.verifyMfa(user, body.get("code"));
+                                         @Valid @RequestBody MfaVerifyRequest body) {
+        return authService.verifyMfa(user, body.code());
     }
 
     private void attachSessionCookies(HttpServletResponse response, Map<String, Object> bundle) {

@@ -10,6 +10,7 @@ import com.commercecore.infrastructure.ObjectStorageService;
 import com.commercecore.infrastructure.RedisCacheClient;
 import com.commercecore.repository.AuditLogRepository;
 import com.commercecore.repository.NotificationOutboxRepository;
+import com.commercecore.security.SecurityStartupValidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -130,5 +131,45 @@ class JavaStackLibrariesTest {
         verify(s3Client).putObject(reqCaptor.capture(), any(RequestBody.class));
         assertEquals("commercecore-prod-artifacts", reqCaptor.getValue().bucket());
         assertEquals("vend_apex/labels/ORD-1.txt", reqCaptor.getValue().key());
+    }
+
+    @Test
+    void prodProfileValidationFailsFastOnMissingDefaultOrWildcardConfig() {
+        AppProperties base = new AppProperties();
+        base.setJwtSecret("prod-strong-jwt-access-secret-999999999999999");
+        base.setJwtPreviousSecret("prod-strong-jwt-prev-secret-88888888888888888");
+        base.setAesKey("prod-strong-aes-256-encryption-key-77777777");
+        base.setCorsOrigins("https://shop.commercecore.io");
+        base.setSeedDemoData(false);
+        assertDoesNotThrow(() -> SecurityStartupValidator.validateRuntimeSecurity(base, true));
+
+        AppProperties shortSecret = new AppProperties();
+        shortSecret.setJwtSecret("too-short");
+        shortSecret.setJwtPreviousSecret(base.getJwtPreviousSecret());
+        shortSecret.setAesKey(base.getAesKey());
+        shortSecret.setCorsOrigins(base.getCorsOrigins());
+        assertThrows(IllegalStateException.class, () -> SecurityStartupValidator.validateRuntimeSecurity(shortSecret, true));
+
+        AppProperties defaultSecret = new AppProperties();
+        defaultSecret.setJwtSecret("commerce-core-dev-jwt-secret-key-2026-minimum-32-chars");
+        defaultSecret.setJwtPreviousSecret(base.getJwtPreviousSecret());
+        defaultSecret.setAesKey(base.getAesKey());
+        defaultSecret.setCorsOrigins(base.getCorsOrigins());
+        assertThrows(IllegalStateException.class, () -> SecurityStartupValidator.validateRuntimeSecurity(defaultSecret, true));
+
+        AppProperties wildcardCors = new AppProperties();
+        wildcardCors.setJwtSecret(base.getJwtSecret());
+        wildcardCors.setJwtPreviousSecret(base.getJwtPreviousSecret());
+        wildcardCors.setAesKey(base.getAesKey());
+        wildcardCors.setCorsOrigins("*");
+        assertThrows(IllegalStateException.class, () -> SecurityStartupValidator.validateRuntimeSecurity(wildcardCors, true));
+
+        AppProperties seededProd = new AppProperties();
+        seededProd.setJwtSecret(base.getJwtSecret());
+        seededProd.setJwtPreviousSecret(base.getJwtPreviousSecret());
+        seededProd.setAesKey(base.getAesKey());
+        seededProd.setCorsOrigins(base.getCorsOrigins());
+        seededProd.setSeedDemoData(true);
+        assertThrows(IllegalStateException.class, () -> SecurityStartupValidator.validateRuntimeSecurity(seededProd, true));
     }
 }

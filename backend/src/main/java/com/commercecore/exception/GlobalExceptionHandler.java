@@ -2,6 +2,7 @@ package com.commercecore.exception;
 
 import com.commercecore.security.AuthPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -35,6 +36,18 @@ public class GlobalExceptionHandler {
                 .map(this::toFieldError)
                 .toList();
         logContext("warn", "VALIDATION_ERROR", "Request validation failed", request, ex);
+        return buildError(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Request validation failed", fields, request);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleConstraintViolation(ConstraintViolationException ex, HttpServletRequest request) {
+        List<Map<String, String>> fields = ex.getConstraintViolations().stream()
+                .map(v -> Map.of(
+                        "field", String.valueOf(v.getPropertyPath()),
+                        "message", v.getMessage() != null ? v.getMessage() : "Invalid value"
+                ))
+                .toList();
+        logContext("warn", "VALIDATION_ERROR", "Constraint validation failed", request, ex);
         return buildError(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Request validation failed", fields, request);
     }
 

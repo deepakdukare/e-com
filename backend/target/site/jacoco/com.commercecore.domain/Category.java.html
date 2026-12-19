@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Category.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.domain</a> &gt; <span class="el_source">Category.java</span></div><h1>Category.java</h1><pre class="source lang-java linenums">package com.commercecore.domain;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = &quot;categories&quot;, uniqueConstraints = {
+    @UniqueConstraint(name = &quot;uk_cat_tenant_slug&quot;, columnNames = {&quot;tenant_id&quot;, &quot;slug&quot;})
+}, indexes = {
+    @Index(name = &quot;idx_categories_parent&quot;, columnList = &quot;tenant_id,parent_id&quot;)
+})
+<span class="fc" id="L12">public class Category {</span>
+    @Id
+    private String id;
+
+    @Column(name = &quot;tenant_id&quot;, nullable = false)
+    private String tenantId;
+
+    @Column(nullable = false)
+    private String name;
+
+    @Column(nullable = false)
+    private String slug;
+
+    @Column(name = &quot;parent_id&quot;)
+    private String parentId;
+
+    private String description;
+
+<span class="fc" id="L30">    @Column(name = &quot;created_at&quot;, nullable = false)</span>
+<span class="fc" id="L31">    private Instant createdAt = Instant.now();</span>
+
+<span class="fc" id="L33">    public String getId() { return id; }</span>
+<span class="fc" id="L34">    public void setId(String id) { this.id = id; }</span>
+<span class="fc" id="L35">    public String getTenantId() { return tenantId; }</span>
+<span class="fc" id="L36">    public void setTenantId(String tenantId) { this.tenantId = tenantId; }</span>
+<span class="fc" id="L37">    public String getName() { return name; }</span>
+<span class="fc" id="L38">    public void setName(String name) { this.name = name; }</span>
+<span class="fc" id="L39">    public String getSlug() { return slug; }</span>
+<span class="fc" id="L40">    public void setSlug(String slug) { this.slug = slug; }</span>
+<span class="fc" id="L41">    public String getParentId() { return parentId; }</span>
+<span class="fc" id="L42">    public void setParentId(String parentId) { this.parentId = parentId; }</span>
+<span class="fc" id="L43">    public String getDescription() { return description; }</span>
+<span class="fc" id="L44">    public void setDescription(String description) { this.description = description; }</span>
+<span class="nc" id="L45">    public Instant getCreatedAt() { return createdAt; }</span>
+<span class="nc" id="L46">    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

@@ -58,6 +58,10 @@ public class SecurityStartupValidator {
                 throw new IllegalStateException(
                         "Production startup blocked: app.seed-demo-data must be false in production");
             }
+            if (props.getCorsOrigins() == null || props.getCorsOrigins().isBlank() || props.getCorsOrigins().contains("*")) {
+                throw new IllegalStateException(
+                        "Production startup blocked: app.cors-origins must define explicit non-wildcard origins");
+            }
         } else if (usesInsecureDefault) {
             log.warn("Running in non-production profile with development fallback secrets. Override via environment variables before production deployment.");
         }

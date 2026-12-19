@@ -48,3 +48,4 @@ app:
   redis-port: ${REDIS_PORT:6379}
   redis-password: ${REDIS_PASSWORD:}
   amqp-enabled: ${RABBITMQ_ENABLED:true}
+  mfa-enforced-roles: ${MFA_ENFORCED_ROLES:ADMIN,VENDOR_OWNER}

@@ -652,6 +652,9 @@ class EcommercePlatformIntegrationTest {
     @Autowired
     private com.commercecore.repository.UserRepository userRepository;
 
+    @Autowired
+    private com.commercecore.config.AppProperties appProperties;
+
     @Test
     void section7PatternsErrorHierarchyAndCompensationVerified() throws Exception {
         AuthTokens customer = login("customer@shopper.io", "Password123!");
@@ -1113,5 +1116,95 @@ class EcommercePlatformIntegrationTest {
         assertEquals(10 - expectedSuccesses, badReqCount, "Excess concurrent reserves must fail with 400 INSUFFICIENT_STOCK");
         assertTrue(after.getReservedQuantity() <= after.getQuantity(), "Reserved quantity must never exceed physical stock");
         assertEquals(initial.getReservedQuantity() + (expectedSuccesses * 5), after.getReservedQuantity());
+    }
+
+    @Test
+    void beanValidationDtosRejectInvalidPayloadsWithFieldDetails() throws Exception {
+        // 1. Login DTO rejects invalid email
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"not-an-email\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.details[0].field").value("email"));
+
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+        AuthTokens customer = login("customer@shopper.io", "Password123!");
+
+        // 2. Product DTO enforces non-negative price and price presence
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Bad Product\",\"sku\":\"BAD-01\",\"price\":-1.50}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.details").isArray());
+
+        // 3. Order DTO enforces non-empty items and nested positive quantity
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/orders")
+                        .header("Authorization", "Bearer " + customer.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Buyer\",\"customerEmail\":\"customer@shopper.io\",\"items\":[{\"skuId\":\"sku_apex_01a\",\"quantity\":0}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.details[0].field").value("items[0].quantity"));
+
+        // 4. Inventory reserve DTO enforces warehouseId & positive quantity
+        mockMvc.perform(post("/api/v1/inventory/sku_apex_01a/reserve")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"warehouseId\":\"\",\"quantity\":0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.details").isArray());
+    }
+
+    @Test
+    void profileDrivenMfaPolicyCookieSecureAndRefreshReuseVerified() throws Exception {
+        boolean origCookieSecure = appProperties.isCookieSecure();
+        String origMfaRoles = appProperties.getMfaEnforcedRoles();
+        try {
+            // 1. cookieSecure=true emits Secure HttpOnly cookies
+            appProperties.setCookieSecure(true);
+            MvcResult loginRes = mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"customer@shopper.io\",\"password\":\"Password123!\"}"))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            List<String> setCookies = loginRes.getResponse().getHeaders(org.springframework.http.HttpHeaders.SET_COOKIE);
+            assertTrue(setCookies.stream().anyMatch(c -> c.contains("refreshToken=") && c.contains("HttpOnly") && c.contains("Secure")));
+
+            // 2. Refresh token reuse detection revokes entire token family
+            String rt0 = objectMapper.readTree(loginRes.getResponse().getContentAsString()).get("refreshToken").asText();
+            MvcResult rotated = mockMvc.perform(post("/api/v1/auth/refresh")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"refreshToken\":\"" + rt0 + "\"}"))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            String rt1 = objectMapper.readTree(rotated.getResponse().getContentAsString()).get("refreshToken").asText();
+            mockMvc.perform(post("/api/v1/auth/refresh")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"refreshToken\":\"" + rt0 + "\"}"))
+                    .andExpect(status().isUnauthorized());
+            mockMvc.perform(post("/api/v1/auth/refresh")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"refreshToken\":\"" + rt1 + "\"}"))
+                    .andExpect(status().isUnauthorized());
+
+            // 3. mfaEnforcedRoles blocks non-MFA ADMIN login cleanly while allowing non-privileged Customer
+            appProperties.setMfaEnforcedRoles("ADMIN,VENDOR_OWNER");
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"admin@platform.io\",\"password\":\"Password123!\"}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("MFA_ENROLLMENT_REQUIRED"));
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"customer@shopper.io\",\"password\":\"Password123!\"}"))
+                    .andExpect(status().isOk());
+        } finally {
+            appProperties.setCookieSecure(origCookieSecure);
+            appProperties.setMfaEnforcedRoles(origMfaRoles);
+        }
     }
 }

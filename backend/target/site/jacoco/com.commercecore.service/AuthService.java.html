@@ -1,0 +1,439 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.service</a> &gt; <span class="el_source">AuthService.java</span></div><h1>AuthService.java</h1><pre class="source lang-java linenums">package com.commercecore.service;
+
+import com.commercecore.config.AppProperties;
+import com.commercecore.domain.AuditLog;
+import com.commercecore.domain.Enums.UserRole;
+import com.commercecore.domain.RefreshToken;
+import com.commercecore.domain.User;
+import com.commercecore.domain.Vendor;
+import com.commercecore.events.DomainEventBus;
+import com.commercecore.exception.ApiException;
+import com.commercecore.repository.AuditLogRepository;
+import com.commercecore.repository.RefreshTokenRepository;
+import com.commercecore.repository.UserRepository;
+import com.commercecore.repository.VendorRepository;
+import com.commercecore.security.AuthPrincipal;
+import com.commercecore.security.JwtKeyRing;
+import com.commercecore.security.MfaTotpHelper;
+import com.commercecore.security.RbacGuard;
+import com.commercecore.security.SecurityFilters;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+@Service
+public class AuthService {
+
+    private final UserRepository userRepository;
+    private final VendorRepository vendorRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final AuditLogRepository auditLogRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtKeyRing jwtKeyRing;
+    private final RbacGuard rbacGuard;
+    private final AppProperties props;
+    private final DomainEventBus eventBus;
+    private final ObjectMapper objectMapper;
+<span class="fc" id="L47">    private final SecureRandom random = new SecureRandom();</span>
+
+    public AuthService(UserRepository userRepository,
+                       VendorRepository vendorRepository,
+                       RefreshTokenRepository refreshTokenRepository,
+                       AuditLogRepository auditLogRepository,
+                       PasswordEncoder passwordEncoder,
+                       JwtKeyRing jwtKeyRing,
+                       RbacGuard rbacGuard,
+                       AppProperties props,
+                       DomainEventBus eventBus,
+<span class="fc" id="L58">                       ObjectMapper objectMapper) {</span>
+<span class="fc" id="L59">        this.userRepository = userRepository;</span>
+<span class="fc" id="L60">        this.vendorRepository = vendorRepository;</span>
+<span class="fc" id="L61">        this.refreshTokenRepository = refreshTokenRepository;</span>
+<span class="fc" id="L62">        this.auditLogRepository = auditLogRepository;</span>
+<span class="fc" id="L63">        this.passwordEncoder = passwordEncoder;</span>
+<span class="fc" id="L64">        this.jwtKeyRing = jwtKeyRing;</span>
+<span class="fc" id="L65">        this.rbacGuard = rbacGuard;</span>
+<span class="fc" id="L66">        this.props = props;</span>
+<span class="fc" id="L67">        this.eventBus = eventBus;</span>
+<span class="fc" id="L68">        this.objectMapper = objectMapper;</span>
+<span class="fc" id="L69">    }</span>
+
+    @Transactional
+    public Map&lt;String, Object&gt; login(String email, String password, String mfaCode, String requestId, String ipAddress) {
+<span class="pc bpc" id="L73" title="4 of 8 branches missed.">        if (email == null || password == null || email.isBlank() || password.isBlank()) {</span>
+<span class="nc" id="L74">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Email and password are required&quot;);</span>
+        }
+<span class="fc" id="L76">        User user = userRepository.findByEmailIgnoreCase(email.trim())</span>
+<span class="pc" id="L77">                .orElseThrow(() -&gt; ApiException.unauthorized(&quot;Invalid email or password&quot;));</span>
+<span class="pc bpc" id="L78" title="2 of 4 branches missed.">        if (!user.isActive() || !passwordEncoder.matches(password, user.getPasswordHash())) {</span>
+<span class="nc" id="L79">            throw ApiException.unauthorized(&quot;Invalid email or password&quot;);</span>
+        }
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        if (user.isMfaEnabled()) {</span>
+<span class="pc bpc" id="L82" title="1 of 4 branches missed.">            if (mfaCode == null || mfaCode.isBlank()) {</span>
+<span class="fc" id="L83">                throw new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, &quot;MFA_REQUIRED&quot;, &quot;MFA verification code is required&quot;);</span>
+            }
+<span class="pc bpc" id="L85" title="1 of 2 branches missed.">            if (!MfaTotpHelper.verifyCode(user.getMfaSecret(), mfaCode.trim())) {</span>
+<span class="nc" id="L86">                throw new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, &quot;MFA_INVALID&quot;, &quot;Invalid MFA verification code&quot;);</span>
+            }
+        }
+<span class="fc" id="L89">        return issueTokenBundle(user, null, requestId, ipAddress, &quot;auth.login&quot;);</span>
+    }
+
+    @Transactional
+    public Map&lt;String, Object&gt; register(String name, String email, String password, String roleStr, String vendorId,
+                                        String requestId, String ipAddress) {
+<span class="pc bpc" id="L95" title="6 of 12 branches missed.">        if (name == null || name.isBlank() || email == null || email.isBlank() || password == null || password.length() &lt; 6) {</span>
+<span class="nc" id="L96">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Valid name, email, and password (min 6 chars) are required&quot;);</span>
+        }
+<span class="pc bpc" id="L98" title="1 of 2 branches missed.">        if (userRepository.findByEmailIgnoreCase(email.trim()).isPresent()) {</span>
+<span class="nc" id="L99">            throw ApiException.conflict(&quot;EMAIL_EXISTS&quot;, &quot;Email already registered&quot;);</span>
+        }
+<span class="pc bpc" id="L101" title="1 of 4 branches missed.">        if (roleStr != null &amp;&amp; !roleStr.isBlank()) {</span>
+            try {
+<span class="fc" id="L103">                UserRole requested = UserRole.valueOf(roleStr.trim().toUpperCase());</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">                if (requested != UserRole.CUSTOMER) {</span>
+<span class="fc" id="L105">                    throw ApiException.forbidden(</span>
+                            &quot;Self-registration is restricted to CUSTOMER accounts; vendor/staff accounts must be provisioned by an administrator or vendor owner&quot;);
+                }
+<span class="nc" id="L108">            } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L109">                throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Invalid role: &quot; + roleStr);</span>
+<span class="fc" id="L110">            }</span>
+        }
+<span class="pc bpc" id="L112" title="1 of 4 branches missed.">        if (vendorId != null &amp;&amp; !vendorId.isBlank()) {</span>
+<span class="fc" id="L113">            throw ApiException.forbidden(&quot;Customer self-registration cannot bind to a vendor tenant&quot;);</span>
+        }
+
+<span class="fc" id="L116">        UserRole role = UserRole.CUSTOMER;</span>
+<span class="fc" id="L117">        String resolvedTenant = &quot;platform&quot;;</span>
+<span class="fc" id="L118">        String resolvedVendor = null;</span>
+
+<span class="fc" id="L120">        User user = new User();</span>
+<span class="fc" id="L121">        user.setId(&quot;usr_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 12));</span>
+<span class="fc" id="L122">        user.setName(SecurityFilters.sanitizeHtml(name.trim()));</span>
+<span class="fc" id="L123">        user.setEmail(email.trim().toLowerCase());</span>
+<span class="fc" id="L124">        user.setPasswordHash(passwordEncoder.encode(password));</span>
+<span class="fc" id="L125">        user.setRole(role);</span>
+<span class="fc" id="L126">        user.setTenantId(resolvedTenant);</span>
+<span class="fc" id="L127">        user.setVendorId(resolvedVendor);</span>
+<span class="fc" id="L128">        user.setAssignedWarehouseIds(&quot;[]&quot;);</span>
+<span class="fc" id="L129">        user.setActive(true);</span>
+<span class="fc" id="L130">        userRepository.save(user);</span>
+
+<span class="fc" id="L132">        return issueTokenBundle(user, null, requestId, ipAddress, &quot;auth.register&quot;);</span>
+    }
+
+    @Transactional
+    public Map&lt;String, Object&gt; provisionVendorUser(AuthPrincipal actor, String vendorId, Map&lt;String, Object&gt; body,
+                                                   String requestId, String ipAddress) {
+<span class="fc" id="L138">        rbacGuard.requireAnyRole(actor, UserRole.ADMIN, UserRole.VENDOR_OWNER);</span>
+<span class="fc" id="L139">        rbacGuard.enforceVendorScope(actor, vendorId, false);</span>
+
+<span class="pc bpc" id="L141" title="1 of 2 branches missed.">        String name = body.get(&quot;name&quot;) != null ? String.valueOf(body.get(&quot;name&quot;)) : null;</span>
+<span class="pc bpc" id="L142" title="1 of 2 branches missed.">        String email = body.get(&quot;email&quot;) != null ? String.valueOf(body.get(&quot;email&quot;)) : null;</span>
+<span class="pc bpc" id="L143" title="1 of 2 branches missed.">        String password = body.get(&quot;password&quot;) != null ? String.valueOf(body.get(&quot;password&quot;)) : null;</span>
+<span class="pc bpc" id="L144" title="1 of 2 branches missed.">        String roleStr = body.get(&quot;role&quot;) != null ? String.valueOf(body.get(&quot;role&quot;)) : UserRole.VENDOR_MANAGER.name();</span>
+<span class="pc bpc" id="L145" title="6 of 12 branches missed.">        if (name == null || name.isBlank() || email == null || email.isBlank() || password == null || password.length() &lt; 8) {</span>
+<span class="nc" id="L146">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Valid name, email, and password (min 8 chars) are required&quot;);</span>
+        }
+<span class="pc bpc" id="L148" title="1 of 2 branches missed.">        if (userRepository.findByEmailIgnoreCase(email.trim()).isPresent()) {</span>
+<span class="nc" id="L149">            throw ApiException.conflict(&quot;EMAIL_EXISTS&quot;, &quot;Email already registered&quot;);</span>
+        }
+
+        UserRole targetRole;
+        try {
+<span class="fc" id="L154">            targetRole = UserRole.valueOf(roleStr.trim().toUpperCase());</span>
+<span class="nc" id="L155">        } catch (IllegalArgumentException e) {</span>
+<span class="nc" id="L156">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Invalid role: &quot; + roleStr);</span>
+<span class="fc" id="L157">        }</span>
+<span class="pc bpc" id="L158" title="2 of 4 branches missed.">        if (targetRole == UserRole.ADMIN || targetRole == UserRole.CUSTOMER) {</span>
+<span class="nc" id="L159">            throw ApiException.forbidden(&quot;Vendor provisioning supports VENDOR_OWNER, VENDOR_MANAGER, and WAREHOUSE_MANAGER only&quot;);</span>
+        }
+<span class="pc bpc" id="L161" title="1 of 4 branches missed.">        if (targetRole == UserRole.VENDOR_OWNER &amp;&amp; !actor.isAdmin()) {</span>
+<span class="fc" id="L162">            throw ApiException.forbidden(&quot;Only platform ADMIN may provision a VENDOR_OWNER&quot;);</span>
+        }
+
+<span class="fc" id="L165">        Vendor vendor = vendorRepository.findById(vendorId)</span>
+<span class="pc" id="L166">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Vendor not found&quot;));</span>
+
+<span class="fc" id="L168">        String warehousesJson = &quot;[]&quot;;</span>
+<span class="pc bpc" id="L169" title="1 of 2 branches missed.">        if (body.get(&quot;assignedWarehouseIds&quot;) instanceof List&lt;?&gt; rawWh) {</span>
+            try {
+<span class="nc" id="L171">                List&lt;String&gt; whIds = rawWh.stream().map(String::valueOf).toList();</span>
+<span class="nc" id="L172">                warehousesJson = objectMapper.writeValueAsString(whIds);</span>
+<span class="nc" id="L173">            } catch (Exception ignored) {</span>
+<span class="nc" id="L174">            }</span>
+        }
+
+<span class="fc" id="L177">        User user = new User();</span>
+<span class="fc" id="L178">        user.setId(&quot;usr_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 12));</span>
+<span class="fc" id="L179">        user.setName(SecurityFilters.sanitizeHtml(name.trim()));</span>
+<span class="fc" id="L180">        user.setEmail(email.trim().toLowerCase());</span>
+<span class="fc" id="L181">        user.setPasswordHash(passwordEncoder.encode(password));</span>
+<span class="fc" id="L182">        user.setRole(targetRole);</span>
+<span class="fc" id="L183">        user.setTenantId(vendor.getTenantId());</span>
+<span class="fc" id="L184">        user.setVendorId(vendor.getId());</span>
+<span class="fc" id="L185">        user.setAssignedWarehouseIds(warehousesJson);</span>
+<span class="fc" id="L186">        user.setActive(true);</span>
+<span class="fc" id="L187">        userRepository.save(user);</span>
+
+<span class="fc" id="L189">        eventBus.publish(&quot;user.provisioned&quot;, vendor.getTenantId(), vendor.getId(),</span>
+<span class="fc" id="L190">                Map.of(&quot;id&quot;, user.getId(), &quot;email&quot;, user.getEmail(), &quot;role&quot;, user.getRole().name()),</span>
+<span class="fc" id="L191">                actor.sub(), actor.email(), requestId, ipAddress);</span>
+
+<span class="fc" id="L193">        return principalToMap(toPrincipal(user));</span>
+    }
+
+    @Transactional(noRollbackFor = ApiException.class)
+    public Map&lt;String, Object&gt; refresh(String rawRefreshToken, String requestId, String ipAddress) {
+<span class="pc bpc" id="L198" title="2 of 4 branches missed.">        if (rawRefreshToken == null || rawRefreshToken.isBlank()) {</span>
+<span class="nc" id="L199">            throw ApiException.unauthorized(&quot;Missing refresh token&quot;);</span>
+        }
+<span class="fc" id="L201">        String hash = sha256(rawRefreshToken);</span>
+<span class="fc" id="L202">        RefreshToken existing = refreshTokenRepository.findByTokenHash(hash)</span>
+<span class="pc" id="L203">                .orElseThrow(() -&gt; ApiException.unauthorized(&quot;Invalid refresh token&quot;));</span>
+
+<span class="fc bfc" id="L205" title="All 2 branches covered.">        if (existing.getRevokedAt() != null) {</span>
+            // Reuse detected: revoke entire family
+<span class="fc" id="L207">            List&lt;RefreshToken&gt; family = refreshTokenRepository.findByFamilyIdAndRevokedAtIsNull(existing.getFamilyId());</span>
+<span class="fc" id="L208">            Instant now = Instant.now();</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">            for (RefreshToken rt : family) {</span>
+<span class="fc" id="L210">                rt.setRevokedAt(now);</span>
+<span class="fc" id="L211">                refreshTokenRepository.save(rt);</span>
+<span class="fc" id="L212">            }</span>
+<span class="fc" id="L213">            eventBus.publish(&quot;auth.refresh_reuse_detected&quot;, &quot;platform&quot;, null,</span>
+<span class="fc" id="L214">                    Map.of(&quot;userId&quot;, existing.getUserId(), &quot;familyId&quot;, existing.getFamilyId()),</span>
+<span class="fc" id="L215">                    existing.getUserId(), null, requestId, ipAddress);</span>
+<span class="fc" id="L216">            throw ApiException.unauthorized(&quot;Refresh token reuse detected; session family revoked&quot;);</span>
+        }
+
+<span class="pc bpc" id="L219" title="1 of 2 branches missed.">        if (existing.getExpiresAt().isBefore(Instant.now())) {</span>
+<span class="nc" id="L220">            throw ApiException.unauthorized(&quot;Refresh token expired&quot;);</span>
+        }
+<span class="pc bpc" id="L222" title="1 of 2 branches missed.">        if (existing.getLastActiveAt() != null</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">                &amp;&amp; existing.getLastActiveAt().plus(props.getSessionIdleTimeoutMinutes(), ChronoUnit.MINUTES).isBefore(Instant.now())) {</span>
+<span class="fc" id="L224">            existing.setRevokedAt(Instant.now());</span>
+<span class="fc" id="L225">            refreshTokenRepository.save(existing);</span>
+<span class="fc" id="L226">            throw ApiException.unauthorized(&quot;Session timed out after &quot; + props.getSessionIdleTimeoutMinutes() + &quot; minutes of inactivity&quot;);</span>
+        }
+
+<span class="fc" id="L229">        User user = userRepository.findById(existing.getUserId())</span>
+<span class="pc" id="L230">                .orElseThrow(() -&gt; ApiException.unauthorized(&quot;User not found&quot;));</span>
+<span class="pc bpc" id="L231" title="1 of 2 branches missed.">        if (!user.isActive()) {</span>
+<span class="nc" id="L232">            throw ApiException.unauthorized(&quot;User inactive&quot;);</span>
+        }
+
+<span class="fc" id="L235">        existing.setRevokedAt(Instant.now());</span>
+<span class="fc" id="L236">        refreshTokenRepository.save(existing);</span>
+
+<span class="fc" id="L238">        return issueTokenBundle(user, existing.getFamilyId(), requestId, ipAddress, &quot;auth.refresh&quot;);</span>
+    }
+
+    @Transactional
+    public void logout(String rawRefreshToken) {
+<span class="nc bnc" id="L243" title="All 4 branches missed.">        if (rawRefreshToken == null || rawRefreshToken.isBlank()) return;</span>
+<span class="nc" id="L244">        refreshTokenRepository.findByTokenHash(sha256(rawRefreshToken)).ifPresent(rt -&gt; {</span>
+<span class="nc" id="L245">            rt.setRevokedAt(Instant.now());</span>
+<span class="nc" id="L246">            refreshTokenRepository.save(rt);</span>
+<span class="nc" id="L247">        });</span>
+<span class="nc" id="L248">    }</span>
+
+    @Transactional
+    public AuthPrincipal updateProfile(AuthPrincipal current, String newName, String requestId, String ipAddress) {
+<span class="nc" id="L252">        rbacGuard.requireAuthenticated(current);</span>
+<span class="nc bnc" id="L253" title="All 4 branches missed.">        if (newName == null || newName.isBlank()) {</span>
+<span class="nc" id="L254">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Name is required&quot;);</span>
+        }
+<span class="nc" id="L256">        User user = userRepository.findById(current.sub())</span>
+<span class="nc" id="L257">                .orElseThrow(() -&gt; ApiException.notFound(&quot;User not found&quot;));</span>
+<span class="nc" id="L258">        user.setName(SecurityFilters.sanitizeHtml(newName.trim()));</span>
+<span class="nc" id="L259">        user.setUpdatedAt(Instant.now());</span>
+<span class="nc" id="L260">        userRepository.save(user);</span>
+
+<span class="nc" id="L262">        eventBus.publish(&quot;user.profile_updated&quot;, user.getTenantId(), user.getVendorId(),</span>
+<span class="nc" id="L263">                Map.of(&quot;id&quot;, user.getId(), &quot;name&quot;, user.getName()),</span>
+<span class="nc" id="L264">                user.getId(), user.getEmail(), requestId, ipAddress);</span>
+
+<span class="nc" id="L266">        return toPrincipal(user);</span>
+    }
+
+    public Map&lt;String, Object&gt; rotateKey(AuthPrincipal current, String requestId, String ipAddress) {
+<span class="fc" id="L270">        rbacGuard.requireAnyRole(current, UserRole.ADMIN);</span>
+<span class="fc" id="L271">        String newKid = jwtKeyRing.rotateKey();</span>
+<span class="fc" id="L272">        eventBus.publish(&quot;security.jwt_key_rotated&quot;, &quot;platform&quot;, null,</span>
+<span class="fc" id="L273">                Map.of(&quot;activeKid&quot;, newKid), current.sub(), current.email(), requestId, ipAddress);</span>
+<span class="fc" id="L274">        return Map.of(&quot;activeKid&quot;, newKid, &quot;keyIds&quot;, jwtKeyRing.getKeyIds());</span>
+    }
+
+    public Map&lt;String, Object&gt; exportMyData(AuthPrincipal current) {
+<span class="fc" id="L278">        rbacGuard.requireAuthenticated(current);</span>
+<span class="fc" id="L279">        User user = userRepository.findById(current.sub())</span>
+<span class="pc" id="L280">                .orElseThrow(() -&gt; ApiException.notFound(&quot;User not found&quot;));</span>
+<span class="fc" id="L281">        List&lt;AuditLog&gt; logs = auditLogRepository.filterLogs(user.getVendorId(), null, PageRequest.of(0, 100))</span>
+<span class="fc" id="L282">                .stream()</span>
+<span class="pc bpc" id="L283" title="1 of 4 branches missed.">                .filter(l -&gt; user.getId().equals(l.getUserId()) || user.getEmail().equalsIgnoreCase(l.getUserEmail()))</span>
+<span class="fc" id="L284">                .toList();</span>
+
+<span class="fc" id="L286">        Map&lt;String, Object&gt; subject = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L287">        subject.put(&quot;id&quot;, user.getId());</span>
+<span class="fc" id="L288">        subject.put(&quot;email&quot;, user.getEmail());</span>
+<span class="fc" id="L289">        subject.put(&quot;name&quot;, user.getName());</span>
+<span class="fc" id="L290">        subject.put(&quot;role&quot;, user.getRole().name());</span>
+<span class="fc" id="L291">        subject.put(&quot;vendorId&quot;, user.getVendorId());</span>
+<span class="fc" id="L292">        subject.put(&quot;tenantId&quot;, user.getTenantId());</span>
+<span class="fc" id="L293">        subject.put(&quot;createdAt&quot;, user.getCreatedAt().toString());</span>
+
+<span class="fc" id="L295">        Map&lt;String, Object&gt; res = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L296">        res.put(&quot;exportedAt&quot;, Instant.now().toString());</span>
+<span class="fc" id="L297">        res.put(&quot;gdprSubject&quot;, subject);</span>
+<span class="fc" id="L298">        res.put(&quot;auditRecords&quot;, logs);</span>
+<span class="fc" id="L299">        return res;</span>
+    }
+
+    @Transactional
+    public Map&lt;String, Object&gt; enableMfa(AuthPrincipal current, String requestId, String ipAddress) {
+<span class="fc" id="L304">        rbacGuard.requireAuthenticated(current);</span>
+<span class="fc" id="L305">        User user = userRepository.findById(current.sub())</span>
+<span class="pc" id="L306">                .orElseThrow(() -&gt; ApiException.notFound(&quot;User not found&quot;));</span>
+<span class="fc" id="L307">        String secret = MfaTotpHelper.generateSecret();</span>
+<span class="fc" id="L308">        user.setMfaSecret(secret);</span>
+<span class="fc" id="L309">        user.setMfaEnabled(true);</span>
+<span class="fc" id="L310">        user.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L311">        userRepository.save(user);</span>
+
+<span class="fc" id="L313">        eventBus.publish(&quot;security.mfa_enabled&quot;, user.getTenantId(), user.getVendorId(),</span>
+<span class="fc" id="L314">                Map.of(&quot;id&quot;, user.getId(), &quot;email&quot;, user.getEmail()),</span>
+<span class="fc" id="L315">                user.getId(), user.getEmail(), requestId, ipAddress);</span>
+
+<span class="fc" id="L317">        return Map.of(</span>
+<span class="fc" id="L318">                &quot;mfaEnabled&quot;, true,</span>
+                &quot;secret&quot;, secret,
+<span class="fc" id="L320">                &quot;otpauthUri&quot;, &quot;otpauth://totp/CommerceCore:&quot; + user.getEmail() + &quot;?secret=&quot; + secret + &quot;&amp;issuer=CommerceCore&quot;</span>
+        );
+    }
+
+    public Map&lt;String, Object&gt; verifyMfa(AuthPrincipal current, String code) {
+<span class="nc" id="L325">        rbacGuard.requireAuthenticated(current);</span>
+<span class="nc" id="L326">        User user = userRepository.findById(current.sub())</span>
+<span class="nc" id="L327">                .orElseThrow(() -&gt; ApiException.notFound(&quot;User not found&quot;));</span>
+<span class="nc bnc" id="L328" title="All 4 branches missed.">        boolean valid = user.isMfaEnabled() &amp;&amp; MfaTotpHelper.verifyCode(user.getMfaSecret(), code);</span>
+<span class="nc bnc" id="L329" title="All 2 branches missed.">        if (!valid) {</span>
+<span class="nc" id="L330">            throw ApiException.unauthorized(&quot;Invalid MFA verification code&quot;);</span>
+        }
+<span class="nc" id="L332">        return Map.of(&quot;verified&quot;, true);</span>
+    }
+
+    @Transactional
+    public Map&lt;String, Object&gt; eraseMyData(AuthPrincipal current, String requestId, String ipAddress) {
+<span class="fc" id="L337">        rbacGuard.requireAuthenticated(current);</span>
+<span class="fc" id="L338">        User user = userRepository.findById(current.sub())</span>
+<span class="pc" id="L339">                .orElseThrow(() -&gt; ApiException.notFound(&quot;User not found&quot;));</span>
+<span class="fc" id="L340">        String originalEmail = user.getEmail();</span>
+<span class="fc" id="L341">        user.setName(&quot;GDPR Anonymized User&quot;);</span>
+<span class="fc" id="L342">        user.setEmail(&quot;deleted_&quot; + user.getId() + &quot;@anonymized.gdpr&quot;);</span>
+<span class="fc" id="L343">        user.setActive(false);</span>
+<span class="fc" id="L344">        user.setMfaEnabled(false);</span>
+<span class="fc" id="L345">        user.setMfaSecret(null);</span>
+<span class="fc" id="L346">        user.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L347">        userRepository.save(user);</span>
+
+<span class="fc" id="L349">        Instant now = Instant.now();</span>
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        for (RefreshToken rt : refreshTokenRepository.findByUserIdAndRevokedAtIsNull(user.getId())) {</span>
+<span class="fc" id="L351">            rt.setRevokedAt(now);</span>
+<span class="fc" id="L352">            refreshTokenRepository.save(rt);</span>
+<span class="fc" id="L353">        }</span>
+
+<span class="fc" id="L355">        eventBus.publish(&quot;compliance.gdpr_erasure&quot;, user.getTenantId(), user.getVendorId(),</span>
+<span class="fc" id="L356">                Map.of(&quot;id&quot;, user.getId(), &quot;anonymized&quot;, true, &quot;retainedFinancialAuditYears&quot;, 7),</span>
+<span class="fc" id="L357">                user.getId(), originalEmail, requestId, ipAddress);</span>
+
+<span class="fc" id="L359">        return Map.of(&quot;erased&quot;, true, &quot;userId&quot;, user.getId(), &quot;status&quot;, &quot;ANONYMIZED&quot;);</span>
+    }
+
+    private Map&lt;String, Object&gt; issueTokenBundle(User user, String familyId, String requestId, String ipAddress, String eventName) {
+<span class="fc" id="L363">        AuthPrincipal principal = toPrincipal(user);</span>
+<span class="fc" id="L364">        String accessToken = jwtKeyRing.signAccessToken(principal);</span>
+<span class="fc" id="L365">        String rawRefresh = generateOpaqueToken();</span>
+<span class="fc" id="L366">        String csrfToken = generateOpaqueToken();</span>
+
+<span class="fc" id="L368">        RefreshToken rt = new RefreshToken();</span>
+<span class="fc" id="L369">        rt.setId(&quot;rt_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 16));</span>
+<span class="fc" id="L370">        rt.setTokenHash(sha256(rawRefresh));</span>
+<span class="fc" id="L371">        rt.setUserId(user.getId());</span>
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        rt.setFamilyId(familyId != null ? familyId : &quot;fam_&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;).substring(0, 12));</span>
+<span class="fc" id="L373">        rt.setExpiresAt(Instant.now().plus(props.getRefreshTtlDays(), ChronoUnit.DAYS));</span>
+<span class="fc" id="L374">        refreshTokenRepository.save(rt);</span>
+
+<span class="fc" id="L376">        eventBus.publish(eventName, user.getTenantId(), user.getVendorId(),</span>
+<span class="fc" id="L377">                Map.of(&quot;id&quot;, user.getId(), &quot;email&quot;, user.getEmail(), &quot;role&quot;, user.getRole().name()),</span>
+<span class="fc" id="L378">                user.getId(), user.getEmail(), requestId, ipAddress);</span>
+
+<span class="fc" id="L380">        Map&lt;String, Object&gt; out = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L381">        out.put(&quot;accessToken&quot;, accessToken);</span>
+<span class="fc" id="L382">        out.put(&quot;refreshToken&quot;, rawRefresh);</span>
+<span class="fc" id="L383">        out.put(&quot;csrfToken&quot;, csrfToken);</span>
+<span class="fc" id="L384">        out.put(&quot;user&quot;, principalToMap(principal));</span>
+<span class="fc" id="L385">        return out;</span>
+    }
+
+    public AuthPrincipal toPrincipal(User user) {
+<span class="fc" id="L389">        List&lt;String&gt; warehouses = List.of();</span>
+        try {
+<span class="fc" id="L391">            warehouses = objectMapper.readValue(user.getAssignedWarehouseIds(), new TypeReference&lt;&gt;() {});</span>
+<span class="nc" id="L392">        } catch (Exception ignored) {</span>
+<span class="fc" id="L393">        }</span>
+<span class="fc" id="L394">        return new AuthPrincipal(</span>
+<span class="fc" id="L395">                user.getId(),</span>
+<span class="fc" id="L396">                user.getEmail(),</span>
+<span class="fc" id="L397">                user.getName(),</span>
+<span class="fc" id="L398">                user.getTenantId(),</span>
+<span class="fc" id="L399">                user.getVendorId(),</span>
+<span class="fc" id="L400">                user.getRole().name(),</span>
+<span class="fc" id="L401">                List.of(user.getRole().name()),</span>
+<span class="fc" id="L402">                rbacGuard.permissionsFor(user.getRole()),</span>
+                warehouses
+        );
+    }
+
+    public Map&lt;String, Object&gt; principalToMap(AuthPrincipal p) {
+<span class="fc" id="L408">        Map&lt;String, Object&gt; m = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L409">        m.put(&quot;id&quot;, p.sub());</span>
+<span class="fc" id="L410">        m.put(&quot;sub&quot;, p.sub());</span>
+<span class="fc" id="L411">        m.put(&quot;email&quot;, p.email());</span>
+<span class="fc" id="L412">        m.put(&quot;name&quot;, p.name());</span>
+<span class="fc" id="L413">        m.put(&quot;tenantId&quot;, p.tenantId());</span>
+<span class="fc" id="L414">        m.put(&quot;tenant_id&quot;, p.tenantId());</span>
+<span class="fc" id="L415">        m.put(&quot;vendorId&quot;, p.vendorId());</span>
+<span class="fc" id="L416">        m.put(&quot;vendor_id&quot;, p.vendorId());</span>
+<span class="fc" id="L417">        m.put(&quot;role&quot;, p.role());</span>
+<span class="fc" id="L418">        m.put(&quot;roles&quot;, p.roles());</span>
+<span class="fc" id="L419">        m.put(&quot;permissions&quot;, p.permissions());</span>
+<span class="fc" id="L420">        m.put(&quot;assignedWarehouseIds&quot;, p.assignedWarehouseIds());</span>
+<span class="fc" id="L421">        return m;</span>
+    }
+
+    private String generateOpaqueToken() {
+<span class="fc" id="L425">        byte[] bytes = new byte[32];</span>
+<span class="fc" id="L426">        random.nextBytes(bytes);</span>
+<span class="fc" id="L427">        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);</span>
+    }
+
+    private String sha256(String raw) {
+        try {
+<span class="fc" id="L432">            byte[] hash = MessageDigest.getInstance(&quot;SHA-256&quot;).digest(raw.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L433">            return Base64.getEncoder().encodeToString(hash);</span>
+<span class="nc" id="L434">        } catch (Exception e) {</span>
+<span class="nc" id="L435">            throw new IllegalStateException(e);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

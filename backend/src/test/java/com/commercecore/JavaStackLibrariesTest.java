@@ -191,7 +191,8 @@ class JavaStackLibrariesTest {
         when(httpClient.send(any(java.net.http.HttpRequest.class), any(java.net.http.HttpResponse.BodyHandler.class)))
                 .thenReturn(authResp, capResp, refResp);
 
-        PaymentGatewayService gateway = new PaymentGatewayService("sk_test_live_123", "", httpClient, new ObjectMapper());
+        PaymentGatewayService gateway = new PaymentGatewayService(
+                "sk_test_live_123", "", "https://api.stripe.com", httpClient, new ObjectMapper());
         assertEquals("stripe-live-api", gateway.getGatewayMode());
 
         Map<String, Object> auth = gateway.authorize("ORD-PAY-1", new java.math.BigDecimal("42.50"), "tok_visa");
@@ -212,8 +213,103 @@ class JavaStackLibrariesTest {
         assertEquals("https://api.stripe.com/v1/payment_intents/pi_live_9001/capture", reqs.getAllValues().get(1).uri().toString());
         assertEquals("https://api.stripe.com/v1/refunds", reqs.getAllValues().get(2).uri().toString());
 
-        PaymentGatewayService sandbox = new PaymentGatewayService("", "", httpClient, new ObjectMapper());
+        PaymentGatewayService sandbox = new PaymentGatewayService("", "", "https://api.stripe.com", httpClient, new ObjectMapper());
         assertEquals("pci-delegated-sandbox", sandbox.getGatewayMode());
         assertEquals("SETTLED", sandbox.capture("ORD-SANDBOX", null, new java.math.BigDecimal("10.00")).get("status"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void rlsDataSourceProxyAndRedisPrefixDeleteCovered() throws Exception {
+        // 1. Verify RlsDataSourceConfig Postgres proxy binds tenant & resets on close()
+        javax.sql.DataSource rawDs = mock(javax.sql.DataSource.class);
+        java.sql.Connection pgConn = mock(java.sql.Connection.class);
+        java.sql.DatabaseMetaData meta = mock(java.sql.DatabaseMetaData.class);
+        java.sql.PreparedStatement ps = mock(java.sql.PreparedStatement.class);
+        when(rawDs.getConnection()).thenReturn(pgConn);
+        when(pgConn.getMetaData()).thenReturn(meta);
+        when(meta.getDatabaseProductName()).thenReturn("PostgreSQL");
+        when(pgConn.prepareStatement(any())).thenReturn(ps);
+
+        com.commercecore.config.RlsDataSourceConfig rlsConfig = new com.commercecore.config.RlsDataSourceConfig();
+        rlsConfig.setEnvironment(new org.springframework.mock.env.MockEnvironment());
+        javax.sql.DataSource wrapped = (javax.sql.DataSource) rlsConfig.postProcessAfterInitialization(rawDs, "dataSource");
+
+        com.commercecore.security.TenantContext.setTenantId("tenant_apex");
+        try {
+            java.sql.Connection c = wrapped.getConnection();
+            c.close();
+        } finally {
+            com.commercecore.security.TenantContext.clear();
+        }
+        verify(ps).setString(1, "tenant_apex");
+        verify(ps).setString(1, "");
+        verify(ps, atLeast(2)).execute();
+
+        // 1b. Exercise PaymentWebhookController reconciliation paths cleanly
+        com.commercecore.repository.OrderRepository mockOrderRepo = mock(com.commercecore.repository.OrderRepository.class);
+        com.commercecore.domain.Order mockOrder = new com.commercecore.domain.Order();
+        mockOrder.setId("ord_wh_1");
+        mockOrder.setOrderNumber("ORD-WH-1");
+        mockOrder.setTenantId("tenant_apex");
+        mockOrder.setVendorId("vend_apex");
+        when(mockOrderRepo.findByOrderNumber("ORD-WH-1")).thenReturn(Optional.of(mockOrder));
+        com.commercecore.service.PaymentGateway mockPg = mock(com.commercecore.service.PaymentGateway.class);
+        when(mockPg.verifyWebhookSignature(any(), eq("valid-sig"))).thenReturn(true);
+        DomainEventBus webhookBus = new DomainEventBus(mock(AuditLogRepository.class), new ObjectMapper());
+        com.commercecore.controller.PaymentWebhookController whCtrl = new com.commercecore.controller.PaymentWebhookController(
+                mockPg, mockOrderRepo, webhookBus, new ObjectMapper());
+        org.springframework.mock.web.MockHttpServletRequest httpReq = new org.springframework.mock.web.MockHttpServletRequest();
+        httpReq.setAttribute("requestId", "req-wh-1");
+        assertEquals(true, whCtrl.handleStripeWebhook("valid-sig",
+                "{\"type\":\"payment_intent.succeeded\",\"data\":{\"object\":{\"metadata\":{\"orderNumber\":\"ORD-WH-1\"}}}}", httpReq).get("received"));
+        assertEquals("SETTLED", mockOrder.getPaymentStatus());
+        whCtrl.handleStripeWebhook("valid-sig",
+                "{\"type\":\"payment_intent.payment_failed\",\"data\":{\"object\":{\"metadata\":{\"orderNumber\":\"ORD-WH-1\"}}}}", httpReq);
+        assertEquals("FAILED", mockOrder.getPaymentStatus());
+        whCtrl.handleStripeWebhook("valid-sig",
+                "{\"type\":\"charge.refunded\",\"data\":{\"object\":{\"metadata\":{\"orderNumber\":\"ORD-WH-1\"}}}}", httpReq);
+        assertEquals("REFUNDED", mockOrder.getPaymentStatus());
+        whCtrl.handleStripeWebhook("valid-sig",
+                "{\"type\":\"unknown.evt\",\"data\":{\"object\":{\"metadata\":{\"orderNumber\":\"ORD-WH-1\"}}}}", httpReq);
+        assertThrows(com.commercecore.exception.ApiException.class,
+                () -> whCtrl.handleStripeWebhook("valid-sig", "{bad-json", httpReq));
+
+        // 2. Verify RedisCacheClient prefix scan deletion, cached hit read, and unreachable fallback
+        AppProperties props = new AppProperties();
+        props.setRedisHost("redis.internal");
+        StringRedisTemplate template = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(template.opsForValue()).thenReturn(ops);
+        when(template.execute(any(RedisCallback.class))).thenAnswer(inv -> {
+            RedisConnection conn = mock(RedisConnection.class);
+            when(conn.ping()).thenReturn("PONG");
+            return ((RedisCallback<?>) inv.getArgument(0)).doInRedis(conn);
+        });
+        when(ops.get("cc:hit")).thenReturn("{\"ok\":true}");
+        org.springframework.data.redis.core.Cursor<String> cursor = mock(org.springframework.data.redis.core.Cursor.class);
+        doAnswer(inv -> {
+            ((java.util.function.Consumer<String>) inv.getArgument(0)).accept("cc:products:1");
+            return null;
+        }).when(cursor).forEachRemaining(any());
+        when(template.scan(any(org.springframework.data.redis.core.ScanOptions.class))).thenReturn(cursor);
+
+        ObjectProvider<StringRedisTemplate> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(template);
+        RedisCacheClient redisClient = new RedisCacheClient(props, provider);
+        redisClient.probe();
+        assertEquals(Optional.of("{\"ok\":true}"), redisClient.get("cc:hit"));
+        redisClient.deleteByPrefix("cc:products:");
+        verify(template).delete(java.util.List.of("cc:products:1"));
+
+        // 3. Unreachable Redis falls back safely without throwing
+        when(template.execute(any(RedisCallback.class))).thenThrow(new RuntimeException("Connection refused"));
+        redisClient.probe();
+        assertFalse(redisClient.isActive());
+
+        // 4. ObjectStorageService neutralizes traversal sequences safely within tenant namespace
+        ObjectStorageService localStorage = new ObjectStorageService("./data/test-storage", "", null);
+        assertEquals("local-tenant-bucket", localStorage.getBackendMode());
+        assertEquals("file://vend_apex/_/_/escape.txt", localStorage.putTextObject("vend_apex", "/../../escape.txt", "bad"));
     }
 }

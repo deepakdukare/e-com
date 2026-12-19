@@ -9,6 +9,7 @@ import com.commercecore.domain.StockMovement;
 import com.commercecore.domain.Warehouse;
 import com.commercecore.events.DomainEventBus;
 import com.commercecore.exception.ApiException;
+import com.commercecore.infrastructure.CacheService;
 import com.commercecore.repository.InventoryLevelRepository;
 import com.commercecore.repository.ProductRepository;
 import com.commercecore.repository.SkuRepository;
@@ -16,6 +17,7 @@ import com.commercecore.repository.StockMovementRepository;
 import com.commercecore.repository.WarehouseRepository;
 import com.commercecore.security.AuthPrincipal;
 import com.commercecore.security.RbacGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,7 @@ public class InventoryService {
     private final WarehouseRepository warehouseRepo;
     private final RbacGuard rbacGuard;
     private final DomainEventBus eventBus;
+    private final CacheService cacheService;
 
     public InventoryService(InventoryLevelRepository inventoryRepo,
                             StockMovementRepository movementRepo,
@@ -42,6 +45,18 @@ public class InventoryService {
                             WarehouseRepository warehouseRepo,
                             RbacGuard rbacGuard,
                             DomainEventBus eventBus) {
+        this(inventoryRepo, movementRepo, skuRepo, productRepo, warehouseRepo, rbacGuard, eventBus, null);
+    }
+
+    @Autowired
+    public InventoryService(InventoryLevelRepository inventoryRepo,
+                            StockMovementRepository movementRepo,
+                            SkuRepository skuRepo,
+                            ProductRepository productRepo,
+                            WarehouseRepository warehouseRepo,
+                            RbacGuard rbacGuard,
+                            DomainEventBus eventBus,
+                            CacheService cacheService) {
         this.inventoryRepo = inventoryRepo;
         this.movementRepo = movementRepo;
         this.skuRepo = skuRepo;
@@ -49,6 +64,13 @@ public class InventoryService {
         this.warehouseRepo = warehouseRepo;
         this.rbacGuard = rbacGuard;
         this.eventBus = eventBus;
+        this.cacheService = cacheService;
+    }
+
+    private void invalidateAnalyticsCache() {
+        if (cacheService != null) {
+            cacheService.invalidatePrefix("analytics:");
+        }
     }
 
     public List<Map<String, Object>> listLevels(AuthPrincipal user, String vendorId, String warehouseId, String stateStr) {
@@ -170,6 +192,7 @@ public class InventoryService {
         eventBus.publish("inventory.adjusted", sku.getTenantId(), sku.getVendorId(),
                 Map.of("skuId", skuId, "warehouseId", warehouseId, "delta", delta, "newQty", nextQty, "state", level.getState().name()),
                 user.sub(), user.email(), requestId, ipAddress);
+        invalidateAnalyticsCache();
 
         return Map.of("level", enrichSingle(level), "movement", movement);
     }
@@ -217,6 +240,7 @@ public class InventoryService {
         eventBus.publish("inventory.reserved", sku.getTenantId(), sku.getVendorId(),
                 Map.of("skuId", skuId, "warehouseId", warehouseId, "quantity", quantity, "referenceId", referenceId != null ? referenceId : ""),
                 actorId, actorEmail, requestId, ipAddress);
+        invalidateAnalyticsCache();
 
         return Map.of("level", enrichSingle(level), "movement", mv);
     }
@@ -345,6 +369,7 @@ public class InventoryService {
         eventBus.publish("inventory.transferred", sku.getTenantId(), sku.getVendorId(),
                 Map.of("skuId", skuId, "fromWarehouseId", fromWarehouseId, "toWarehouseId", toWarehouseId, "quantity", quantity),
                 user.sub(), user.email(), requestId, ipAddress);
+        invalidateAnalyticsCache();
 
         return Map.of("source", enrichSingle(src), "destination", enrichSingle(dest), "movement", mv);
     }

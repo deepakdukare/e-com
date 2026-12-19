@@ -243,6 +243,7 @@ public class ProductService {
         skuRepository.save(defaultSku);
 
         cacheService.invalidatePrefix("products:");
+        cacheService.invalidatePrefix("analytics:");
         eventBus.publish("product.created", vendor.getTenantId(), vendor.getId(),
                 Map.of("id", product.getId(), "name", product.getName(), "sku", product.getSku(), "status", product.getStatus().name()),
                 user.sub(), user.email(), requestId, ipAddress);
@@ -295,6 +296,7 @@ public class ProductService {
         productRepository.save(product);
 
         cacheService.invalidatePrefix("products:");
+        cacheService.invalidatePrefix("analytics:");
         eventBus.publish("product.updated", product.getTenantId(), vendorId,
                 Map.of("id", product.getId(), "version", product.getVersion(), "status", product.getStatus().name()),
                 user.sub(), user.email(), requestId, ipAddress);
@@ -329,6 +331,7 @@ public class ProductService {
         productRepository.save(product);
 
         cacheService.invalidatePrefix("products:");
+        cacheService.invalidatePrefix("analytics:");
         eventBus.publish("product.deleted", product.getTenantId(), vendorId,
                 Map.of("id", product.getId(), "sku", product.getSku()),
                 user.sub(), user.email(), requestId, ipAddress);
@@ -365,6 +368,8 @@ public class ProductService {
         skuRepository.save(sku);
 
         cacheService.invalidatePrefix("products:");
+        cacheService.invalidatePrefix("analytics:");
+        cacheService.invalidatePrefix("analytics:");
         eventBus.publish("sku.created", product.getTenantId(), vendorId,
                 Map.of("id", sku.getId(), "productId", product.getId(), "skuCode", sku.getSkuCode(), "price", sku.getPrice()),
                 user.sub(), user.email(), requestId, ipAddress);
@@ -400,6 +405,8 @@ public class ProductService {
         priceHistoryRepository.save(history);
 
         cacheService.invalidatePrefix("products:");
+        cacheService.invalidatePrefix("analytics:");
+        cacheService.invalidatePrefix("analytics:");
         eventBus.publish("sku.price_updated", sku.getTenantId(), vendorId,
                 Map.of("id", sku.getId(), "oldPrice", oldPrice, "newPrice", newPrice),
                 user.sub(), user.email(), requestId, ipAddress);

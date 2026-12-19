@@ -1335,4 +1335,157 @@ class EcommercePlatformIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
     }
+
+    @Autowired
+    private com.commercecore.repository.ShipmentRepository shipmentRepository;
+
+    @Autowired
+    private com.commercecore.infrastructure.CacheService cacheService;
+
+    @Test
+    void cacheInvalidationBatchSizingAndEntityIndexesVerified() throws Exception {
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+
+        // 1. Verify @BatchSize on EAGER collections & schema @Index annotations
+        var itemsField = Order.class.getDeclaredField("items");
+        var shipmentsField = Order.class.getDeclaredField("shipments");
+        var catsField = Product.class.getDeclaredField("categories");
+        assertEquals(50, itemsField.getAnnotation(org.hibernate.annotations.BatchSize.class).size());
+        assertEquals(50, shipmentsField.getAnnotation(org.hibernate.annotations.BatchSize.class).size());
+        assertEquals(50, catsField.getAnnotation(org.hibernate.annotations.BatchSize.class).size());
+        assertTrue(Product.class.getAnnotation(jakarta.persistence.Table.class).indexes().length >= 4);
+        assertTrue(Order.class.getAnnotation(jakarta.persistence.Table.class).indexes().length >= 4);
+        assertTrue(com.commercecore.domain.InventoryLevel.class.getAnnotation(jakarta.persistence.Table.class).indexes().length >= 4);
+
+        List<String> idxNames = jdbcTemplate.queryForList(
+                "SELECT LOWER(INDEX_NAME) FROM INFORMATION_SCHEMA.INDEXES WHERE LOWER(TABLE_SCHEMA) = 'public'",
+                String.class);
+        assertTrue(idxNames.contains("idx_orders_customer_id"), "orders.customer_id index must exist");
+        assertTrue(idxNames.contains("idx_shipments_tenant"), "shipments.tenant_id index must exist");
+
+        // 2. Vendor-scoped shipment query avoids full-table findAll() scan
+        var apexShipments = shipmentRepository.findByOrderVendorId("vend_apex");
+        assertFalse(apexShipments.isEmpty());
+        assertTrue(apexShipments.stream().allMatch(s -> "tenant_apex".equals(s.getTenantId())));
+
+        // 3. Prime products & analytics caches, mutate via SKU price + stock adjust, and confirm immediate invalidation
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products?limit=20")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/analytics/dashboard/sales?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk());
+        cacheService.getOrCompute("analytics:probe", 60_000L, () -> "stale");
+
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/skus/sku_apex_01a/price")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"price\": 295.00, \"reason\": \"Invalidate analytics cache\"}"))
+                .andExpect(status().isOk());
+        assertEquals("fresh", cacheService.getOrCompute("analytics:probe", 60_000L, () -> "fresh"),
+                "Product/SKU updates must invalidate analytics: cache prefix");
+
+        MvcResult healthBeforeRes = mockMvc.perform(get("/api/v1/analytics/inventory/health?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+        int unitsBefore = objectMapper.readTree(healthBeforeRes.getResponse().getContentAsString()).get("totalUnits").asInt();
+
+        mockMvc.perform(post("/api/v1/inventory/sku_apex_01a/adjust")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"warehouseId\":\"wh_apex_east\",\"delta\":7,\"reason\":\"Cache invalidation probe\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/analytics/inventory/health?vendorId=vend_apex")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalUnits").value(unitsBefore + 7));
+    }
+
+    @Test
+    void vendorManagementProductEdgeCasesAndWebhookReconciliationVerified() throws Exception {
+        AuthTokens admin = login("admin@platform.io", "Password123!");
+        AuthTokens owner = login("owner@apexelectronics.io", "Password123!");
+        AuthTokens customer = login("customer@shopper.io", "Password123!");
+
+        // 1. Admin creates vendor, checks GET vendor & duplicate slug 409
+        MvcResult vendRes = mockMvc.perform(post("/api/v1/vendors")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Solstice Audio\",\"slug\":\"solstice-audio\",\"email\":\"ops@solstice.io\",\"settings\":{\"tier\":\"pro\"}}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String newVendId = objectMapper.readTree(vendRes.getResponse().getContentAsString()).get("id").asText();
+        mockMvc.perform(get("/api/v1/vendors/" + newVendId)
+                        .header("Authorization", "Bearer " + admin.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slug").value("solstice-audio"));
+        mockMvc.perform(post("/api/v1/vendors")
+                        .header("Authorization", "Bearer " + admin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Dup\",\"slug\":\"solstice-audio\",\"email\":\"dup@solstice.io\"}"))
+                .andExpect(status().isConflict());
+
+        // 2. Category hierarchy, duplicate slug, and warehouse duplicate code
+        mockMvc.perform(get("/api/v1/categories")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tree").isArray());
+        mockMvc.perform(post("/api/v1/categories")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Studio Cables\",\"slug\":\"studio-cables\",\"parentId\":\"cat_elec\",\"description\":\"XLR & USB\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/categories")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Dup Cat\",\"slug\":\"studio-cables\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/warehouses")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Dup Wh\",\"code\":\"EWR-01\"}"))
+                .andExpect(status().isConflict());
+
+        // 3. Auth /me update, audit logs, metrics summary, ETL trigger & CSV export
+        mockMvc.perform(put("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + customer.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Jordan Updated\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.name").value("Jordan Updated"));
+        mockMvc.perform(get("/api/v1/audit-logs?vendorId=vend_apex&limit=10")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+        mockMvc.perform(get("/api/v1/metrics/summary")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalRequests").isNumber());
+        mockMvc.perform(post("/api/v1/analytics/etl/run")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/products/export")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id,name,sku,basePrice,status")));
+
+        // 4. SKU duplicate, price history, and invalid product status transition
+        mockMvc.perform(post("/api/v1/vendors/vend_apex/products/prod_apex_01/skus")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"skuCode\":\"APX-AUD-100-BLK\",\"price\":199.00}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/v1/vendors/vend_apex/skus/sku_apex_01a/price-history")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+        mockMvc.perform(put("/api/v1/vendors/vend_apex/products/prod_apex_01")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"DRAFT\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+    }
 }

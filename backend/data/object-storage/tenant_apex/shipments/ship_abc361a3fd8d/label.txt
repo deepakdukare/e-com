@@ -1,0 +1,9 @@
+================================================
+COMMERCECORE ENTERPRISE SHIPPING LABEL
+================================================
+Shipment ID   : ship_abc361a3fd8d
+Carrier       : UPS Express
+Tracking #    : TRK-ED6B5809C5
+Status        : SHIPPED
+Shipped At    : 2026-12-19T06:54:16.513074Z
+================================================

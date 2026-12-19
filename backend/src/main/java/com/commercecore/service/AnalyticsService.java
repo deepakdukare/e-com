@@ -143,53 +143,56 @@ public class AnalyticsService {
 
     public Map<String, Object> getInventoryHealth(AuthPrincipal user, String vendorIdParam) {
         String vendorId = resolveVendorFilter(user, vendorIdParam);
-        List<InventoryLevel> levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();
-        List<StockMovement> movements = vendorId != null ? movementRepo.findByVendorId(vendorId) : movementRepo.findAll();
+        String cacheKey = "analytics:inventory_health:" + vendorId;
+        return cacheService.getOrCompute(cacheKey, 1_800_000L, () -> {
+            List<InventoryLevel> levels = vendorId != null ? inventoryRepo.findByVendorIdOrderByUpdatedAtDesc(vendorId) : inventoryRepo.findAll();
+            List<StockMovement> movements = vendorId != null ? movementRepo.findByVendorId(vendorId) : movementRepo.findAll();
 
-        int totalUnits = levels.stream().mapToInt(InventoryLevel::getQuantity).sum();
-        int reservedUnits = levels.stream().mapToInt(InventoryLevel::getReservedQuantity).sum();
-        long lowStock = levels.stream().filter(l -> l.getState() == InventoryState.LOW_STOCK).count();
-        long outOfStock = levels.stream().filter(l -> l.getState() == InventoryState.OUT_OF_STOCK).count();
-        long expiringSoon = levels.stream()
-                .filter(l -> l.getExpiryDate() != null && l.getExpiryDate().isBefore(Instant.now().plus(30, ChronoUnit.DAYS)) && l.getQuantity() > 0)
-                .count();
+            int totalUnits = levels.stream().mapToInt(InventoryLevel::getQuantity).sum();
+            int reservedUnits = levels.stream().mapToInt(InventoryLevel::getReservedQuantity).sum();
+            long lowStock = levels.stream().filter(l -> l.getState() == InventoryState.LOW_STOCK).count();
+            long outOfStock = levels.stream().filter(l -> l.getState() == InventoryState.OUT_OF_STOCK).count();
+            long expiringSoon = levels.stream()
+                    .filter(l -> l.getExpiryDate() != null && l.getExpiryDate().isBefore(Instant.now().plus(30, ChronoUnit.DAYS)) && l.getQuantity() > 0)
+                    .count();
 
-        int outboundQty = movements.stream().filter(m -> m.getType() == MovementType.OUTBOUND).mapToInt(StockMovement::getQuantity).sum();
-        double turnoverRate = totalUnits > 0 ? round2((double) outboundQty / totalUnits) : 0.0;
-        int shrinkageQty = movements.stream()
-                .filter(m -> m.getType() == MovementType.ADJUSTMENT && m.getNewQty() < m.getPreviousQty())
-                .mapToInt(m -> m.getPreviousQty() - m.getNewQty())
-                .sum();
-        int totalHandled = totalUnits + outboundQty + shrinkageQty;
-        double shrinkageRate = totalHandled > 0 ? round2((shrinkageQty * 100.0) / totalHandled) : 0.0;
+            int outboundQty = movements.stream().filter(m -> m.getType() == MovementType.OUTBOUND).mapToInt(StockMovement::getQuantity).sum();
+            double turnoverRate = totalUnits > 0 ? round2((double) outboundQty / totalUnits) : 0.0;
+            int shrinkageQty = movements.stream()
+                    .filter(m -> m.getType() == MovementType.ADJUSTMENT && m.getNewQty() < m.getPreviousQty())
+                    .mapToInt(m -> m.getPreviousQty() - m.getNewQty())
+                    .sum();
+            int totalHandled = totalUnits + outboundQty + shrinkageQty;
+            double shrinkageRate = totalHandled > 0 ? round2((shrinkageQty * 100.0) / totalHandled) : 0.0;
 
-        Map<String, Long> byState = new LinkedHashMap<>();
-        for (InventoryLevel l : levels) {
-            byState.merge(l.getState().name(), 1L, Long::sum);
-        }
+            Map<String, Long> byState = new LinkedHashMap<>();
+            for (InventoryLevel l : levels) {
+                byState.merge(l.getState().name(), 1L, Long::sum);
+            }
 
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> turnoverItems = (List<Map<String, Object>>) getInventoryTurnover(user, vendorIdParam).get("items");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> turnoverItems = (List<Map<String, Object>>) getInventoryTurnover(user, vendorIdParam).get("items");
 
-        Map<String, Object> res = new LinkedHashMap<>();
-        res.put("totalSkuLocations", levels.size());
-        res.put("totalUnits", totalUnits);
-        res.put("totalOnHand", totalUnits);
-        res.put("reservedUnits", reservedUnits);
-        res.put("totalReserved", reservedUnits);
-        res.put("availableUnits", Math.max(0, totalUnits - reservedUnits));
-        res.put("lowStockCount", lowStock);
-        res.put("lowStockSkus", lowStock);
-        res.put("outOfStockCount", outOfStock);
-        res.put("outOfStockSkus", outOfStock);
-        res.put("expiringSoonCount", expiringSoon);
-        res.put("turnoverRate", turnoverRate);
-        res.put("averageTurnover", turnoverRate);
-        res.put("shrinkageUnits", shrinkageQty);
-        res.put("shrinkageRate", shrinkageRate);
-        res.put("byState", byState);
-        res.put("turnoverItems", turnoverItems);
-        return res;
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("totalSkuLocations", levels.size());
+            res.put("totalUnits", totalUnits);
+            res.put("totalOnHand", totalUnits);
+            res.put("reservedUnits", reservedUnits);
+            res.put("totalReserved", reservedUnits);
+            res.put("availableUnits", Math.max(0, totalUnits - reservedUnits));
+            res.put("lowStockCount", lowStock);
+            res.put("lowStockSkus", lowStock);
+            res.put("outOfStockCount", outOfStock);
+            res.put("outOfStockSkus", outOfStock);
+            res.put("expiringSoonCount", expiringSoon);
+            res.put("turnoverRate", turnoverRate);
+            res.put("averageTurnover", turnoverRate);
+            res.put("shrinkageUnits", shrinkageQty);
+            res.put("shrinkageRate", shrinkageRate);
+            res.put("byState", byState);
+            res.put("turnoverItems", turnoverItems);
+            return res;
+        });
     }
 
     public Map<String, Object> getInventoryTurnover(AuthPrincipal user, String vendorIdParam) {
@@ -249,8 +252,10 @@ public class AnalyticsService {
         double returnRate = shipped > 0 ? round2((returned * 100.0) / shipped) : 0.0;
         double cancellationRate = !orders.isEmpty() ? round2((cancelled * 100.0) / orders.size()) : 0.0;
 
-        List<Shipment> vendorShipments = shipmentRepo.findAll().stream()
-                .filter(s -> s.getShippedAt() != null && (vendorId == null || (s.getOrder() != null && vendorId.equals(s.getOrder().getVendorId()))))
+        List<Shipment> vendorShipments = (vendorId != null
+                ? shipmentRepo.findByOrderVendorId(vendorId)
+                : shipmentRepo.findAll()).stream()
+                .filter(s -> s.getShippedAt() != null)
                 .toList();
         List<Double> deliveryHoursList = vendorShipments.stream()
                 .filter(s -> s.getDeliveredAt() != null && !s.getDeliveredAt().isBefore(s.getShippedAt()))

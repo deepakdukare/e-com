@@ -43,7 +43,7 @@ public class OrderService {
     private final ProductRepository productRepo;
     private final VendorRepository vendorRepo;
     private final InventoryService inventoryService;
-    private final PaymentGatewayClient paymentGateway;
+    private final PaymentGatewayService paymentGateway;
     private final AesGcmEncryption encryption;
     private final RbacGuard rbacGuard;
     private final CacheService cacheService;
@@ -57,7 +57,7 @@ public class OrderService {
                         ProductRepository productRepo,
                         VendorRepository vendorRepo,
                         InventoryService inventoryService,
-                        PaymentGatewayClient paymentGateway,
+                        PaymentGatewayService paymentGateway,
                         AesGcmEncryption encryption,
                         RbacGuard rbacGuard,
                         CacheService cacheService,

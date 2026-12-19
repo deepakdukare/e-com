@@ -2,6 +2,7 @@ package com.commercecore.domain;
 
 import com.commercecore.domain.Enums.OrderStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -11,7 +12,8 @@ import java.util.List;
 @Table(name = "orders", indexes = {
     @Index(name = "idx_orders_tenant_status", columnList = "tenant_id,status,created_at"),
     @Index(name = "idx_orders_vendor_id", columnList = "vendor_id"),
-    @Index(name = "idx_orders_vendor_created", columnList = "vendor_id,created_at")
+    @Index(name = "idx_orders_vendor_created", columnList = "vendor_id,created_at"),
+    @Index(name = "idx_orders_customer_id", columnList = "customer_id")
 })
 public class Order {
     @Id
@@ -60,9 +62,11 @@ public class Order {
     private Instant updatedAt = Instant.now();
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+    @BatchSize(size = 50)
     private List<OrderItem> items = new ArrayList<>();
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+    @BatchSize(size = 50)
     private List<Shipment> shipments = new ArrayList<>();
 
     public String getId() { return id; }

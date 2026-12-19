@@ -63,7 +63,9 @@ CREATE INDEX IF NOT EXISTS idx_inv_warehouse_id ON inventory_levels (warehouse_i
 CREATE INDEX IF NOT EXISTS idx_inv_vendor_id ON inventory_levels (vendor_id);
 CREATE INDEX IF NOT EXISTS idx_inv_quantity ON inventory_levels (quantity);
 CREATE INDEX IF NOT EXISTS idx_orders_vendor_id ON orders (vendor_id);
+CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders (customer_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items (order_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_sku_id ON order_items (sku_id);
+CREATE INDEX IF NOT EXISTS idx_shipments_tenant ON shipments (tenant_id);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs (entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_logs (created_at);

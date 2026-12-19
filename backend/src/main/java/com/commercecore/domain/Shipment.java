@@ -6,7 +6,8 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "shipments", indexes = {
-    @Index(name = "idx_shipments_order", columnList = "order_id")
+    @Index(name = "idx_shipments_order", columnList = "order_id"),
+    @Index(name = "idx_shipments_tenant", columnList = "tenant_id")
 })
 public class Shipment {
     @Id

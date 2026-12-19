@@ -5,7 +5,7 @@ import com.commercecore.events.DomainEventBus;
 import com.commercecore.exception.ApiException;
 import com.commercecore.exception.GlobalExceptionHandler;
 import com.commercecore.repository.OrderRepository;
-import com.commercecore.service.PaymentGatewayService;
+import com.commercecore.service.PaymentGateway;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,12 +17,12 @@ import java.util.Map;
 @RequestMapping({"/api/v1/payments", "/api/v2/payments"})
 public class PaymentWebhookController {
 
-    private final PaymentGatewayService paymentGateway;
+    private final PaymentGateway paymentGateway;
     private final OrderRepository orderRepo;
     private final DomainEventBus eventBus;
     private final ObjectMapper objectMapper;
 
-    public PaymentWebhookController(PaymentGatewayService paymentGateway,
+    public PaymentWebhookController(PaymentGateway paymentGateway,
                                     OrderRepository orderRepo,
                                     DomainEventBus eventBus,
                                     ObjectMapper objectMapper) {

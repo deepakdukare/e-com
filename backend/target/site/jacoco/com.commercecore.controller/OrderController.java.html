@@ -46,14 +46,14 @@ public class OrderController {
     @GetMapping(&quot;/vendors/{id}/orders/analytics&quot;)
     public Map&lt;String, Object&gt; orderAnalytics(@AuthenticationPrincipal AuthPrincipal user,
                                               @PathVariable(&quot;id&quot;) String vendorId) {
-<span class="nc" id="L49">        return orderService.getOrderAnalytics(user, vendorId);</span>
+<span class="fc" id="L49">        return orderService.getOrderAnalytics(user, vendorId);</span>
     }
 
     @GetMapping(&quot;/vendors/{id}/orders/{orderId}&quot;)
     public Map&lt;String, Object&gt; getOrder(@AuthenticationPrincipal AuthPrincipal user,
                                         @PathVariable(&quot;id&quot;) String vendorId,
                                         @PathVariable String orderId) {
-<span class="nc" id="L56">        return orderService.getOrder(user, vendorId, orderId);</span>
+<span class="fc" id="L56">        return orderService.getOrder(user, vendorId, orderId);</span>
     }
 
     @PutMapping(&quot;/vendors/{id}/orders/{orderId}/status&quot;)

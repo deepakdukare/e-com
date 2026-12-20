@@ -244,12 +244,12 @@ public class AuthService {
 
     @Transactional
     public void logout(String rawRefreshToken) {
-<span class="nc bnc" id="L247" title="All 4 branches missed.">        if (rawRefreshToken == null || rawRefreshToken.isBlank()) return;</span>
-<span class="nc" id="L248">        refreshTokenRepository.findByTokenHash(sha256(rawRefreshToken)).ifPresent(rt -&gt; {</span>
-<span class="nc" id="L249">            rt.setRevokedAt(Instant.now());</span>
-<span class="nc" id="L250">            refreshTokenRepository.save(rt);</span>
-<span class="nc" id="L251">        });</span>
-<span class="nc" id="L252">    }</span>
+<span class="pc bpc" id="L247" title="2 of 4 branches missed.">        if (rawRefreshToken == null || rawRefreshToken.isBlank()) return;</span>
+<span class="fc" id="L248">        refreshTokenRepository.findByTokenHash(sha256(rawRefreshToken)).ifPresent(rt -&gt; {</span>
+<span class="fc" id="L249">            rt.setRevokedAt(Instant.now());</span>
+<span class="fc" id="L250">            refreshTokenRepository.save(rt);</span>
+<span class="fc" id="L251">        });</span>
+<span class="fc" id="L252">    }</span>
 
     @Transactional
     public AuthPrincipal updateProfile(AuthPrincipal current, String newName, String requestId, String ipAddress) {

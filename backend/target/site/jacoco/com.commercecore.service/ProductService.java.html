@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ProductService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.service</a> &gt; <span class="el_source">ProductService.java</span></div><h1>ProductService.java</h1><pre class="source lang-java linenums"><span class="fc" id="L1">package com.commercecore.service;</span>
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ProductService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">ecommerce-platform-backend</a> &gt; <a href="index.source.html" class="el_package">com.commercecore.service</a> &gt; <span class="el_source">ProductService.java</span></div><h1>ProductService.java</h1><pre class="source lang-java linenums">package com.commercecore.service;
 
 import com.commercecore.domain.Category;
 import com.commercecore.domain.Enums.ProductStatus;
@@ -35,7 +35,7 @@ public class ProductService {
 <span class="fc" id="L35">            ProductStatus.DRAFT, Set.of(ProductStatus.ACTIVE, ProductStatus.ARCHIVED),</span>
 <span class="fc" id="L36">            ProductStatus.ACTIVE, Set.of(ProductStatus.ARCHIVED),</span>
 <span class="fc" id="L37">            ProductStatus.ARCHIVED, Set.of(ProductStatus.DRAFT)</span>
-<span class="fc" id="L38">    );</span>
+    );
 
     private final ProductRepository productRepository;
     private final SkuRepository skuRepository;
@@ -49,7 +49,7 @@ public class ProductService {
     private final javax.sql.DataSource dataSource;
     private volatile Boolean postgresDialect;
 
-<span class="fc" id="L52">    public ProductService(ProductRepository productRepository,</span>
+    public ProductService(ProductRepository productRepository,
                           SkuRepository skuRepository,
                           PriceHistoryRepository priceHistoryRepository,
                           CategoryRepository categoryRepository,
@@ -58,7 +58,7 @@ public class ProductService {
                           CacheService cacheService,
                           DomainEventBus eventBus,
                           ObjectMapper objectMapper,
-                          javax.sql.DataSource dataSource) {
+<span class="fc" id="L61">                          javax.sql.DataSource dataSource) {</span>
 <span class="fc" id="L62">        this.productRepository = productRepository;</span>
 <span class="fc" id="L63">        this.skuRepository = skuRepository;</span>
 <span class="fc" id="L64">        this.priceHistoryRepository = priceHistoryRepository;</span>
@@ -79,7 +79,7 @@ public class ProductService {
 <span class="fc" id="L79">            String prodName = conn.getMetaData().getDatabaseProductName();</span>
 <span class="pc bpc" id="L80" title="2 of 4 branches missed.">            pg = prodName != null &amp;&amp; prodName.toLowerCase().contains(&quot;postgresql&quot;);</span>
 <span class="nc" id="L81">        } catch (Exception ignored) {</span>
-        }
+<span class="fc" id="L82">        }</span>
 <span class="fc" id="L83">        this.postgresDialect = pg;</span>
 <span class="fc" id="L84">        return pg;</span>
     }
@@ -133,7 +133,7 @@ public class ProductService {
 <span class="nc" id="L133">            searchEngine = &quot;postgres-tsvector-gin&quot;;</span>
 <span class="nc" id="L134">            found = productRepository.searchProductsPostgresFts(</span>
 <span class="nc bnc" id="L135" title="All 2 branches missed.">                    vendorId, status != null ? status.name() : null, qRaw, &quot;%&quot; + qClean + &quot;%&quot;, safeLimit);</span>
-<span class="pc bfc" id="L136" title="All 2 branches covered.">        } else if (tokens.length &gt; 1) {</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        } else if (tokens.length &gt; 1) {</span>
 <span class="fc" id="L137">            searchEngine = &quot;multi-token-ranked&quot;;</span>
 <span class="fc" id="L138">            List&lt;Product&gt; candidates = productRepository.searchProducts(vendorId, status, &quot;%&quot; + tokens[0] + &quot;%&quot;, PageRequest.of(0, 200));</span>
 <span class="fc" id="L139">            Map&lt;String, List&lt;Sku&gt;&gt; candSkus = groupSkus(candidates);</span>
@@ -145,7 +145,7 @@ public class ProductService {
 <span class="pc bpc" id="L145" title="1 of 2 branches missed.">                              .append(p.getSku() != null ? p.getSku().toLowerCase() : &quot;&quot;);</span>
 <span class="fc bfc" id="L146" title="All 2 branches covered.">                        for (Sku s : candSkus.getOrDefault(p.getId(), List.of())) {</span>
 <span class="fc" id="L147">                            corpus.append(' ').append(s.getSkuCode().toLowerCase());</span>
-                        }
+<span class="fc" id="L148">                        }</span>
 <span class="fc" id="L149">                        String haystack = corpus.toString();</span>
 <span class="fc bfc" id="L150" title="All 2 branches covered.">                        for (String t : tokens) {</span>
 <span class="pc bpc" id="L151" title="1 of 2 branches missed.">                            if (!haystack.contains(t)) return false;</span>
@@ -179,7 +179,7 @@ public class ProductService {
 
     public Map&lt;String, Object&gt; getProduct(String vendorId, String productId, boolean activeOnly) {
 <span class="fc" id="L181">        Product p = productRepository.findByIdAndVendorIdAndDeletedAtIsNull(productId, vendorId)</span>
-<span class="pc" id="L182">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Product not found&quot;));</span>
+<span class="fc" id="L182">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Product not found&quot;));</span>
 <span class="pc bpc" id="L183" title="2 of 4 branches missed.">        if (activeOnly &amp;&amp; p.getStatus() != ProductStatus.ACTIVE) {</span>
 <span class="fc" id="L184">            throw ApiException.notFound(&quot;Product not found&quot;);</span>
         }
@@ -314,28 +314,28 @@ public class ProductService {
 <span class="pc bpc" id="L314" title="1 of 2 branches missed.">            if (!tenantId.equals(c.getTenantId())) {</span>
 <span class="fc" id="L315">                throw ApiException.forbidden(&quot;Cross-tenant category assignment denied: &quot; + c.getId());</span>
             }
-        }
+<span class="nc" id="L317">        }</span>
 <span class="nc" id="L318">        return cats;</span>
     }
 
     @Transactional
     public Map&lt;String, Object&gt; deleteProduct(AuthPrincipal user, String vendorId, String productId,
                                              String requestId, String ipAddress) {
-<span class="nc" id="L324">        rbacGuard.requirePermission(user, RbacGuard.PRODUCTS_WRITE);</span>
-<span class="nc" id="L325">        rbacGuard.enforceVendorScope(user, vendorId, false);</span>
-<span class="nc" id="L326">        Product product = productRepository.findByIdAndVendorIdAndDeletedAtIsNull(productId, vendorId)</span>
-<span class="nc" id="L327">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Product not found&quot;));</span>
-<span class="nc" id="L328">        product.setDeletedAt(Instant.now());</span>
-<span class="nc" id="L329">        product.setStatus(ProductStatus.ARCHIVED);</span>
-<span class="nc" id="L330">        product.setUpdatedAt(Instant.now());</span>
-<span class="nc" id="L331">        productRepository.save(product);</span>
+<span class="fc" id="L324">        rbacGuard.requirePermission(user, RbacGuard.PRODUCTS_WRITE);</span>
+<span class="fc" id="L325">        rbacGuard.enforceVendorScope(user, vendorId, false);</span>
+<span class="fc" id="L326">        Product product = productRepository.findByIdAndVendorIdAndDeletedAtIsNull(productId, vendorId)</span>
+<span class="pc" id="L327">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Product not found&quot;));</span>
+<span class="fc" id="L328">        product.setDeletedAt(Instant.now());</span>
+<span class="fc" id="L329">        product.setStatus(ProductStatus.ARCHIVED);</span>
+<span class="fc" id="L330">        product.setUpdatedAt(Instant.now());</span>
+<span class="fc" id="L331">        productRepository.save(product);</span>
 
-<span class="nc" id="L333">        cacheService.invalidatePrefix(&quot;products:&quot;);</span>
-<span class="nc" id="L334">        cacheService.invalidatePrefix(&quot;analytics:&quot;);</span>
-<span class="nc" id="L335">        eventBus.publish(&quot;product.deleted&quot;, product.getTenantId(), vendorId,</span>
-<span class="nc" id="L336">                Map.of(&quot;id&quot;, product.getId(), &quot;sku&quot;, product.getSku()),</span>
-<span class="nc" id="L337">                user.sub(), user.email(), requestId, ipAddress);</span>
-<span class="nc" id="L338">        return Map.of(&quot;deleted&quot;, true, &quot;id&quot;, product.getId());</span>
+<span class="fc" id="L333">        cacheService.invalidatePrefix(&quot;products:&quot;);</span>
+<span class="fc" id="L334">        cacheService.invalidatePrefix(&quot;analytics:&quot;);</span>
+<span class="fc" id="L335">        eventBus.publish(&quot;product.deleted&quot;, product.getTenantId(), vendorId,</span>
+<span class="fc" id="L336">                Map.of(&quot;id&quot;, product.getId(), &quot;sku&quot;, product.getSku()),</span>
+<span class="fc" id="L337">                user.sub(), user.email(), requestId, ipAddress);</span>
+<span class="fc" id="L338">        return Map.of(&quot;deleted&quot;, true, &quot;id&quot;, product.getId());</span>
     }
 
     @Transactional
@@ -457,16 +457,16 @@ public class ProductService {
 <span class="fc" id="L457">                payload.put(&quot;basePrice&quot;, row.getOrDefault(&quot;price&quot;, row.getOrDefault(&quot;baseprice&quot;, &quot;0&quot;)));</span>
 <span class="fc" id="L458">                payload.put(&quot;status&quot;, row.getOrDefault(&quot;status&quot;, &quot;DRAFT&quot;));</span>
 <span class="fc" id="L459">                created.add(createProduct(user, vendorId, payload, requestId, ipAddress));</span>
-<span class="pc" id="L460">            } catch (Exception ex) {</span>
+<span class="nc" id="L460">            } catch (Exception ex) {</span>
 <span class="nc bnc" id="L461" title="All 2 branches missed.">                errors.add(Map.of(&quot;line&quot;, i + 1, &quot;message&quot;, ex.getMessage() != null ? ex.getMessage() : &quot;Invalid row&quot;));</span>
-            }
+<span class="fc" id="L462">            }</span>
         }
 
 <span class="fc" id="L465">        return Map.of(</span>
 <span class="fc" id="L466">                &quot;importedCount&quot;, created.size(),</span>
 <span class="fc" id="L467">                &quot;errorCount&quot;, errors.size(),</span>
-<span class="fc" id="L468">                &quot;errors&quot;, errors,</span>
-<span class="fc" id="L469">                &quot;created&quot;, created</span>
+                &quot;errors&quot;, errors,
+                &quot;created&quot;, created
         );
     }
 
@@ -481,7 +481,7 @@ public class ProductService {
 <span class="fc" id="L481">              .append(p.getStatus().name()).append(',')</span>
 <span class="fc" id="L482">              .append(p.getVersion()).append(',')</span>
 <span class="fc" id="L483">              .append(p.getCreatedAt()).append('\n');</span>
-        }
+<span class="fc" id="L484">        }</span>
 <span class="fc" id="L485">        return sb.toString();</span>
     }
 
@@ -536,11 +536,11 @@ public class ProductService {
 <span class="fc" id="L536">        Map&lt;String, List&lt;Sku&gt;&gt; grouped = new HashMap&lt;&gt;();</span>
 <span class="fc bfc" id="L537" title="All 2 branches covered.">        for (Sku s : skus) {</span>
 <span class="fc" id="L538">            grouped.computeIfAbsent(s.getProductId(), k -&gt; new ArrayList&lt;&gt;()).add(s);</span>
-        }
+<span class="fc" id="L539">        }</span>
 <span class="fc" id="L540">        return grouped;</span>
     }
 
-    private record CursorToken(String id, Instant createdAt) {}
+<span class="fc" id="L543">    private record CursorToken(String id, Instant createdAt) {}</span>
 
     private String encodeCursor(String id, Instant createdAt) {
         try {
@@ -561,8 +561,8 @@ public class ProductService {
 <span class="fc" id="L561">                    ? java.time.LocalDate.parse(rawTs).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()</span>
 <span class="fc" id="L562">                    : Instant.parse(rawTs);</span>
 <span class="fc" id="L563">            return new CursorToken(id, ts);</span>
-<span class="nc" id="L564">        } catch (Exception e) {</span>
-<span class="nc" id="L565">            throw ApiException.badRequest(&quot;INVALID_CURSOR&quot;, &quot;Malformed pagination cursor&quot;);</span>
+<span class="fc" id="L564">        } catch (Exception e) {</span>
+<span class="fc" id="L565">            throw ApiException.badRequest(&quot;INVALID_CURSOR&quot;, &quot;Malformed pagination cursor&quot;);</span>
         }
     }
 
@@ -627,19 +627,19 @@ public class ProductService {
 <span class="pc bpc" id="L627" title="2 of 4 branches missed.">                    if (i + 1 &lt; line.length() &amp;&amp; line.charAt(i + 1) == '&quot;') {</span>
 <span class="nc" id="L628">                        current.append('&quot;');</span>
 <span class="nc" id="L629">                        i++;</span>
-<span class="nc" id="L630">                    } else {</span>
+                    } else {
 <span class="fc" id="L631">                        inQuotes = false;</span>
                     }
-<span class="fc" id="L633">                } else {</span>
+                } else {
 <span class="fc" id="L634">                    current.append(ch);</span>
                 }
-<span class="fc" id="L636">            } else {</span>
+            } else {
 <span class="fc bfc" id="L637" title="All 2 branches covered.">                if (ch == '&quot;') {</span>
 <span class="fc" id="L638">                    inQuotes = true;</span>
 <span class="fc bfc" id="L639" title="All 2 branches covered.">                } else if (ch == ',') {</span>
 <span class="fc" id="L640">                    fields.add(current.toString());</span>
 <span class="fc" id="L641">                    current.setLength(0);</span>
-<span class="fc" id="L642">                } else {</span>
+                } else {
 <span class="fc" id="L643">                    current.append(ch);</span>
                 }
             }

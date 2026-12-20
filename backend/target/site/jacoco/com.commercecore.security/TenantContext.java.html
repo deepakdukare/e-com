@@ -17,7 +17,7 @@ public final class TenantContext {
 
     public static String getTenantIdOrPlatform() {
 <span class="fc" id="L19">        String val = CURRENT_TENANT.get();</span>
-<span class="pc bpc" id="L20" title="2 of 4 branches missed.">        return (val == null || val.isBlank()) ? PLATFORM_TENANT : val;</span>
+<span class="pc bpc" id="L20" title="1 of 4 branches missed.">        return (val == null || val.isBlank()) ? PLATFORM_TENANT : val;</span>
     }
 
     public static void clear() {

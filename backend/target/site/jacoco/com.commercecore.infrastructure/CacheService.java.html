@@ -27,9 +27,9 @@ public class CacheService {
     public &lt;T&gt; T getOrCompute(String key, long ttlMs, Supplier&lt;T&gt; loader) {
 <span class="fc bfc" id="L28" title="All 2 branches covered.">        if (redis.isActive()) {</span>
 <span class="fc" id="L29">            Optional&lt;String&gt; raw = redis.get(&quot;cc:&quot; + key);</span>
-<span class="pc bpc" id="L30" title="1 of 2 branches missed.">            if (raw.isPresent()) {</span>
+<span class="fc bfc" id="L30" title="All 2 branches covered.">            if (raw.isPresent()) {</span>
                 try {
-<span class="nc" id="L32">                    return (T) objectMapper.readValue(raw.get(), new TypeReference&lt;Map&lt;String, Object&gt;&gt;() {});</span>
+<span class="fc" id="L32">                    return (T) objectMapper.readValue(raw.get(), new TypeReference&lt;Map&lt;String, Object&gt;&gt;() {});</span>
 <span class="nc" id="L33">                } catch (Exception ignored) {</span>
                 }
             }
@@ -52,24 +52,24 @@ public class CacheService {
 
     public void invalidatePrefix(String prefix) {
 <span class="fc" id="L54">        store.keySet().removeIf(k -&gt; k.startsWith(prefix));</span>
-<span class="pc bpc" id="L55" title="1 of 2 branches missed.">        if (redis.isActive()) {</span>
-<span class="nc" id="L56">            redis.deleteByPrefix(&quot;cc:&quot; + prefix);</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">        if (redis.isActive()) {</span>
+<span class="fc" id="L56">            redis.deleteByPrefix(&quot;cc:&quot; + prefix);</span>
         }
 <span class="fc" id="L58">    }</span>
 
     public void clear() {
-<span class="nc" id="L61">        store.clear();</span>
-<span class="nc bnc" id="L62" title="All 2 branches missed.">        if (redis.isActive()) {</span>
-<span class="nc" id="L63">            redis.deleteByPrefix(&quot;cc:&quot;);</span>
+<span class="fc" id="L61">        store.clear();</span>
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">        if (redis.isActive()) {</span>
+<span class="fc" id="L63">            redis.deleteByPrefix(&quot;cc:&quot;);</span>
         }
-<span class="nc" id="L65">    }</span>
+<span class="fc" id="L65">    }</span>
 
     public String getMode() {
 <span class="fc bfc" id="L68" title="All 2 branches covered.">        return redis.isActive() ? &quot;spring-data-redis-7&quot; : &quot;in-memory-lru&quot;;</span>
     }
 
     public int size() {
-<span class="nc" id="L72">        return store.size();</span>
+<span class="fc" id="L72">        return store.size();</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

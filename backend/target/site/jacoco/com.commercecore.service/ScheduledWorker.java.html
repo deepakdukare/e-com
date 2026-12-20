@@ -22,11 +22,11 @@ public class ScheduledWorker {
     @Scheduled(fixedDelay = 300_000, initialDelay = 60_000)
     public void runPeriodicMaintenance() {
         try {
-<span class="fc" id="L25">            archivalService.runArchivalPass();</span>
-<span class="fc" id="L26">            analyticsEtlService.runEtlAggregationPass();</span>
+<span class="nc" id="L25">            archivalService.runArchivalPass();</span>
+<span class="nc" id="L26">            analyticsEtlService.runEtlAggregationPass();</span>
 <span class="nc" id="L27">        } catch (Exception e) {</span>
 <span class="nc" id="L28">            log.warn(&quot;Scheduled maintenance worker skipped: {}&quot;, e.getMessage());</span>
-<span class="fc" id="L29">        }</span>
-<span class="fc" id="L30">    }</span>
+<span class="nc" id="L29">        }</span>
+<span class="nc" id="L30">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

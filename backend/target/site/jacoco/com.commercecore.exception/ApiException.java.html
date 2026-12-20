@@ -28,7 +28,7 @@ public class ApiException extends RuntimeException {
     }
 
     public static ApiException badRequest(String code, String message, Object details) {
-<span class="nc" id="L31">        return new ValidationError(code, message, details);</span>
+<span class="fc" id="L31">        return new ValidationError(code, message, details);</span>
     }
 
     public static ApiException unauthorized(String message) {
@@ -48,7 +48,7 @@ public class ApiException extends RuntimeException {
     }
 
     public static ApiException tooManyRequests(String message) {
-<span class="nc" id="L51">        return new AppError(HttpStatus.TOO_MANY_REQUESTS, &quot;RATE_LIMIT_EXCEEDED&quot;, message);</span>
+<span class="fc" id="L51">        return new AppError(HttpStatus.TOO_MANY_REQUESTS, &quot;RATE_LIMIT_EXCEEDED&quot;, message);</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

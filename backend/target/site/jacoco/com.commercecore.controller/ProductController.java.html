@@ -123,9 +123,9 @@ public class ProductController {
                                              @PathVariable(&quot;id&quot;) String vendorId,
                                              @PathVariable String productId,
                                              HttpServletRequest request) {
-<span class="nc" id="L126">        return productService.deleteProduct(</span>
+<span class="fc" id="L126">        return productService.deleteProduct(</span>
                 user, vendorId, productId,
-<span class="nc" id="L128">                GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
+<span class="fc" id="L128">                GlobalExceptionHandler.resolveRequestId(request), request.getRemoteAddr());</span>
     }
 
     @PostMapping(&quot;/products/{productId}/skus&quot;)

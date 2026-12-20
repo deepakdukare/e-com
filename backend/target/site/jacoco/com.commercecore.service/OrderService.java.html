@@ -202,16 +202,16 @@ public class OrderService {
     }
 
     public Map&lt;String, Object&gt; getOrder(AuthPrincipal user, String vendorId, String orderId) {
-<span class="nc" id="L205">        rbacGuard.requirePermission(user, RbacGuard.ORDERS_READ);</span>
-<span class="nc bnc" id="L206" title="All 2 branches missed.">        if (!user.isCustomer()) {</span>
-<span class="nc" id="L207">            rbacGuard.enforceVendorScope(user, vendorId, false);</span>
+<span class="fc" id="L205">        rbacGuard.requirePermission(user, RbacGuard.ORDERS_READ);</span>
+<span class="pc bpc" id="L206" title="1 of 2 branches missed.">        if (!user.isCustomer()) {</span>
+<span class="fc" id="L207">            rbacGuard.enforceVendorScope(user, vendorId, false);</span>
         }
-<span class="nc" id="L209">        Order order = orderRepo.findByIdAndVendorId(orderId, vendorId)</span>
-<span class="nc" id="L210">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Order not found&quot;));</span>
-<span class="nc bnc" id="L211" title="All 4 branches missed.">        if (user.isCustomer() &amp;&amp; !user.sub().equals(order.getCustomerId())) {</span>
+<span class="fc" id="L209">        Order order = orderRepo.findByIdAndVendorId(orderId, vendorId)</span>
+<span class="pc" id="L210">                .orElseThrow(() -&gt; ApiException.notFound(&quot;Order not found&quot;));</span>
+<span class="pc bpc" id="L211" title="3 of 4 branches missed.">        if (user.isCustomer() &amp;&amp; !user.sub().equals(order.getCustomerId())) {</span>
 <span class="nc" id="L212">            throw ApiException.notFound(&quot;Order not found&quot;);</span>
         }
-<span class="nc" id="L214">        return toOrderDto(order);</span>
+<span class="fc" id="L214">        return toOrderDto(order);</span>
     }
 
     @Transactional
@@ -420,34 +420,34 @@ public class OrderService {
     }
 
     public Map&lt;String, Object&gt; getOrderAnalytics(AuthPrincipal user, String vendorId) {
-<span class="nc" id="L423">        rbacGuard.requirePermission(user, RbacGuard.ORDERS_READ);</span>
-<span class="nc" id="L424">        rbacGuard.enforceVendorScope(user, vendorId, false);</span>
-<span class="nc" id="L425">        List&lt;Order&gt; orders = orderRepo.findByVendorId(vendorId);</span>
-<span class="nc" id="L426">        BigDecimal totalRevenue = orders.stream()</span>
-<span class="nc bnc" id="L427" title="All 4 branches missed.">                .filter(o -&gt; o.getStatus() != OrderStatus.CANCELLED &amp;&amp; o.getStatus() != OrderStatus.FAILED)</span>
-<span class="nc" id="L428">                .map(Order::getTotalAmount)</span>
-<span class="nc" id="L429">                .reduce(BigDecimal.ZERO, BigDecimal::add);</span>
-<span class="nc" id="L430">        long nonCancelled = orders.stream()</span>
-<span class="nc bnc" id="L431" title="All 4 branches missed.">                .filter(o -&gt; o.getStatus() != OrderStatus.CANCELLED &amp;&amp; o.getStatus() != OrderStatus.FAILED).count();</span>
-<span class="nc bnc" id="L432" title="All 2 branches missed.">        BigDecimal aov = nonCancelled &gt; 0</span>
-<span class="nc" id="L433">                ? totalRevenue.divide(BigDecimal.valueOf(nonCancelled), 2, RoundingMode.HALF_UP)</span>
-<span class="nc" id="L434">                : BigDecimal.ZERO;</span>
-<span class="nc" id="L435">        long fulfilled = orders.stream()</span>
-<span class="nc bnc" id="L436" title="All 4 branches missed.">                .filter(o -&gt; o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.DELIVERED).count();</span>
-<span class="nc bnc" id="L437" title="All 2 branches missed.">        double fulfillmentRate = !orders.isEmpty()</span>
-<span class="nc" id="L438">                ? Math.round((fulfilled * 10000.0) / orders.size()) / 100.0</span>
-<span class="nc" id="L439">                : 0.0;</span>
+<span class="fc" id="L423">        rbacGuard.requirePermission(user, RbacGuard.ORDERS_READ);</span>
+<span class="fc" id="L424">        rbacGuard.enforceVendorScope(user, vendorId, false);</span>
+<span class="fc" id="L425">        List&lt;Order&gt; orders = orderRepo.findByVendorId(vendorId);</span>
+<span class="fc" id="L426">        BigDecimal totalRevenue = orders.stream()</span>
+<span class="pc bpc" id="L427" title="1 of 4 branches missed.">                .filter(o -&gt; o.getStatus() != OrderStatus.CANCELLED &amp;&amp; o.getStatus() != OrderStatus.FAILED)</span>
+<span class="fc" id="L428">                .map(Order::getTotalAmount)</span>
+<span class="fc" id="L429">                .reduce(BigDecimal.ZERO, BigDecimal::add);</span>
+<span class="fc" id="L430">        long nonCancelled = orders.stream()</span>
+<span class="pc bpc" id="L431" title="1 of 4 branches missed.">                .filter(o -&gt; o.getStatus() != OrderStatus.CANCELLED &amp;&amp; o.getStatus() != OrderStatus.FAILED).count();</span>
+<span class="pc bpc" id="L432" title="1 of 2 branches missed.">        BigDecimal aov = nonCancelled &gt; 0</span>
+<span class="fc" id="L433">                ? totalRevenue.divide(BigDecimal.valueOf(nonCancelled), 2, RoundingMode.HALF_UP)</span>
+<span class="pc" id="L434">                : BigDecimal.ZERO;</span>
+<span class="fc" id="L435">        long fulfilled = orders.stream()</span>
+<span class="pc bpc" id="L436" title="1 of 4 branches missed.">                .filter(o -&gt; o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.DELIVERED).count();</span>
+<span class="pc bpc" id="L437" title="1 of 2 branches missed.">        double fulfillmentRate = !orders.isEmpty()</span>
+<span class="fc" id="L438">                ? Math.round((fulfilled * 10000.0) / orders.size()) / 100.0</span>
+<span class="pc" id="L439">                : 0.0;</span>
 
-<span class="nc" id="L441">        Map&lt;String, Long&gt; byStatus = new LinkedHashMap&lt;&gt;();</span>
-<span class="nc bnc" id="L442" title="All 2 branches missed.">        for (Order o : orders) {</span>
-<span class="nc" id="L443">            byStatus.merge(o.getStatus().name(), 1L, Long::sum);</span>
-<span class="nc" id="L444">        }</span>
+<span class="fc" id="L441">        Map&lt;String, Long&gt; byStatus = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L442" title="All 2 branches covered.">        for (Order o : orders) {</span>
+<span class="fc" id="L443">            byStatus.merge(o.getStatus().name(), 1L, Long::sum);</span>
+<span class="fc" id="L444">        }</span>
 
-<span class="nc" id="L446">        return Map.of(</span>
-<span class="nc" id="L447">                &quot;totalOrders&quot;, orders.size(),</span>
+<span class="fc" id="L446">        return Map.of(</span>
+<span class="fc" id="L447">                &quot;totalOrders&quot;, orders.size(),</span>
                 &quot;totalRevenue&quot;, totalRevenue,
                 &quot;averageOrderValue&quot;, aov,
-<span class="nc" id="L450">                &quot;fulfillmentRate&quot;, fulfillmentRate,</span>
+<span class="fc" id="L450">                &quot;fulfillmentRate&quot;, fulfillmentRate,</span>
                 &quot;byStatus&quot;, byStatus
         );
     }

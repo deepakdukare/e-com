@@ -81,10 +81,10 @@ public class AuthController {
     public Map&lt;String, Boolean&gt; logout(@CookieValue(value = &quot;refreshToken&quot;, required = false) String cookieToken,
                                        @RequestBody(required = false) LogoutRequest body,
                                        HttpServletResponse response) {
-<span class="nc bnc" id="L84" title="All 4 branches missed.">        String token = (body != null &amp;&amp; body.refreshToken() != null) ? body.refreshToken() : cookieToken;</span>
-<span class="nc" id="L85">        authService.logout(token);</span>
-<span class="nc" id="L86">        setCookie(response, &quot;refreshToken&quot;, &quot;&quot;, true, &quot;/api&quot;, 0);</span>
-<span class="nc" id="L87">        return Map.of(&quot;success&quot;, true);</span>
+<span class="pc bpc" id="L84" title="2 of 4 branches missed.">        String token = (body != null &amp;&amp; body.refreshToken() != null) ? body.refreshToken() : cookieToken;</span>
+<span class="fc" id="L85">        authService.logout(token);</span>
+<span class="fc" id="L86">        setCookie(response, &quot;refreshToken&quot;, &quot;&quot;, true, &quot;/api&quot;, 0);</span>
+<span class="fc" id="L87">        return Map.of(&quot;success&quot;, true);</span>
     }
 
     @GetMapping(&quot;/me&quot;)

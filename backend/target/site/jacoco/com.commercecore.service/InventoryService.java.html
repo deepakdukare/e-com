@@ -74,18 +74,18 @@ public class InventoryService {
 <span class="fc" id="L74">    }</span>
 
     public List&lt;Map&lt;String, Object&gt;&gt; listLevels(AuthPrincipal user, String vendorId, String warehouseId, String stateStr) {
-<span class="nc" id="L77">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_READ);</span>
-<span class="nc bnc" id="L78" title="All 2 branches missed.">        String effectiveVendor = user.isAdmin() ? vendorId : user.vendorId();</span>
-<span class="nc" id="L79">        InventoryState state = null;</span>
-<span class="nc bnc" id="L80" title="All 4 branches missed.">        if (stateStr != null &amp;&amp; !stateStr.isBlank()) {</span>
+<span class="fc" id="L77">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_READ);</span>
+<span class="pc bpc" id="L78" title="1 of 2 branches missed.">        String effectiveVendor = user.isAdmin() ? vendorId : user.vendorId();</span>
+<span class="fc" id="L79">        InventoryState state = null;</span>
+<span class="pc bpc" id="L80" title="2 of 4 branches missed.">        if (stateStr != null &amp;&amp; !stateStr.isBlank()) {</span>
             try {
-<span class="nc" id="L82">                state = InventoryState.valueOf(stateStr.trim().toUpperCase());</span>
-<span class="nc" id="L83">            } catch (IllegalArgumentException e) {</span>
-<span class="nc" id="L84">                throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Invalid inventory state: &quot; + stateStr);</span>
-<span class="nc" id="L85">            }</span>
+<span class="fc" id="L82">                state = InventoryState.valueOf(stateStr.trim().toUpperCase());</span>
+<span class="fc" id="L83">            } catch (IllegalArgumentException e) {</span>
+<span class="fc" id="L84">                throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Invalid inventory state: &quot; + stateStr);</span>
+<span class="fc" id="L85">            }</span>
         }
-<span class="nc" id="L87">        List&lt;InventoryLevel&gt; levels = inventoryRepo.filterLevels(effectiveVendor, blankToNull(warehouseId), state);</span>
-<span class="nc" id="L88">        return enrichLevels(levels);</span>
+<span class="fc" id="L87">        List&lt;InventoryLevel&gt; levels = inventoryRepo.filterLevels(effectiveVendor, blankToNull(warehouseId), state);</span>
+<span class="fc" id="L88">        return enrichLevels(levels);</span>
     }
 
     public List&lt;Map&lt;String, Object&gt;&gt; getSkuLevels(AuthPrincipal user, String skuId) {
@@ -116,14 +116,14 @@ public class InventoryService {
     }
 
     public List&lt;StockMovement&gt; getMovements(AuthPrincipal user, String skuId, String warehouseId, String typeStr, int limit) {
-<span class="nc" id="L119">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_READ);</span>
-<span class="nc" id="L120">        Sku sku = skuRepo.findById(skuId).orElseThrow(() -&gt; ApiException.notFound(&quot;SKU not found&quot;));</span>
-<span class="nc" id="L121">        rbacGuard.enforceVendorScope(user, sku.getVendorId(), true);</span>
-<span class="nc" id="L122">        MovementType type = null;</span>
-<span class="nc bnc" id="L123" title="All 4 branches missed.">        if (typeStr != null &amp;&amp; !typeStr.isBlank()) {</span>
-<span class="nc" id="L124">            type = MovementType.valueOf(typeStr.trim().toUpperCase());</span>
+<span class="fc" id="L119">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_READ);</span>
+<span class="pc" id="L120">        Sku sku = skuRepo.findById(skuId).orElseThrow(() -&gt; ApiException.notFound(&quot;SKU not found&quot;));</span>
+<span class="fc" id="L121">        rbacGuard.enforceVendorScope(user, sku.getVendorId(), true);</span>
+<span class="fc" id="L122">        MovementType type = null;</span>
+<span class="pc bpc" id="L123" title="2 of 4 branches missed.">        if (typeStr != null &amp;&amp; !typeStr.isBlank()) {</span>
+<span class="fc" id="L124">            type = MovementType.valueOf(typeStr.trim().toUpperCase());</span>
         }
-<span class="nc" id="L126">        return movementRepo.findMovements(skuId, blankToNull(warehouseId), type, PageRequest.of(0, Math.max(1, Math.min(limit, 200))));</span>
+<span class="fc" id="L126">        return movementRepo.findMovements(skuId, blankToNull(warehouseId), type, PageRequest.of(0, Math.max(1, Math.min(limit, 200))));</span>
     }
 
     @Transactional
@@ -312,8 +312,8 @@ public class InventoryService {
                                              String toWarehouseId, int quantity, String reason,
                                              String requestId, String ipAddress) {
 <span class="fc" id="L314">        rbacGuard.requirePermission(user, RbacGuard.INVENTORY_WRITE);</span>
-<span class="pc bpc" id="L315" title="3 of 6 branches missed.">        if (fromWarehouseId == null || toWarehouseId == null || fromWarehouseId.equals(toWarehouseId)) {</span>
-<span class="nc" id="L316">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Distinct source and destination warehouses are required&quot;);</span>
+<span class="pc bpc" id="L315" title="2 of 6 branches missed.">        if (fromWarehouseId == null || toWarehouseId == null || fromWarehouseId.equals(toWarehouseId)) {</span>
+<span class="fc" id="L316">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Distinct source and destination warehouses are required&quot;);</span>
         }
 <span class="pc bpc" id="L318" title="1 of 2 branches missed.">        if (quantity &lt;= 0) {</span>
 <span class="nc" id="L319">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, &quot;Transfer quantity must be positive&quot;);</span>
@@ -330,16 +330,16 @@ public class InventoryService {
         // Acquire row locks in deterministic warehouse ID order to prevent AB-BA deadlocks
         InventoryLevel src;
         InventoryLevel dest;
-<span class="pc bpc" id="L333" title="1 of 2 branches missed.">        if (fromWarehouseId.compareTo(toWarehouseId) &lt; 0) {</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">        if (fromWarehouseId.compareTo(toWarehouseId) &lt; 0) {</span>
 <span class="fc" id="L334">            src = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, fromWarehouseId)</span>
 <span class="pc" id="L335">                    .orElseThrow(() -&gt; ApiException.notFound(&quot;Source warehouse stock not found&quot;));</span>
 <span class="fc" id="L336">            dest = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, toWarehouseId)</span>
 <span class="pc" id="L337">                    .orElseGet(() -&gt; createEmptyLevel(sku, destWh));</span>
         } else {
-<span class="nc" id="L339">            dest = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, toWarehouseId)</span>
-<span class="nc" id="L340">                    .orElseGet(() -&gt; createEmptyLevel(sku, destWh));</span>
-<span class="nc" id="L341">            src = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, fromWarehouseId)</span>
-<span class="nc" id="L342">                    .orElseThrow(() -&gt; ApiException.notFound(&quot;Source warehouse stock not found&quot;));</span>
+<span class="fc" id="L339">            dest = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, toWarehouseId)</span>
+<span class="pc" id="L340">                    .orElseGet(() -&gt; createEmptyLevel(sku, destWh));</span>
+<span class="fc" id="L341">            src = inventoryRepo.findBySkuIdAndWarehouseIdForUpdate(skuId, fromWarehouseId)</span>
+<span class="pc" id="L342">                    .orElseThrow(() -&gt; ApiException.notFound(&quot;Source warehouse stock not found&quot;));</span>
         }
 
 <span class="pc bpc" id="L345" title="1 of 2 branches missed.">        if (src.getState() == InventoryState.DISCONTINUED) {</span>
@@ -504,7 +504,7 @@ public class InventoryService {
     }
 
     private String blankToNull(String s) {
-<span class="nc bnc" id="L507" title="All 4 branches missed.">        return (s == null || s.isBlank()) ? null : s;</span>
+<span class="pc bpc" id="L507" title="1 of 4 branches missed.">        return (s == null || s.isBlank()) ? null : s;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

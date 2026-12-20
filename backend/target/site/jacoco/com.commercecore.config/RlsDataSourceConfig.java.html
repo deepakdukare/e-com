@@ -113,8 +113,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 <span class="fc" id="L113">        try (PreparedStatement ps = conn.prepareStatement(&quot;SELECT set_config('app.current_tenant_id', ?, false)&quot;)) {</span>
 <span class="pc bpc" id="L114" title="1 of 2 branches missed.">            ps.setString(1, tenantId != null ? tenantId : TenantContext.PLATFORM_TENANT);</span>
 <span class="fc" id="L115">            ps.execute();</span>
-<span class="nc" id="L116">        } catch (SQLException e) {</span>
-<span class="nc" id="L117">            log.warn(&quot;Failed to bind PostgreSQL RLS app.current_tenant_id={}: {}&quot;, tenantId, e.getMessage());</span>
+<span class="fc" id="L116">        } catch (SQLException e) {</span>
+<span class="fc" id="L117">            log.warn(&quot;Failed to bind PostgreSQL RLS app.current_tenant_id={}: {}&quot;, tenantId, e.getMessage());</span>
 <span class="fc" id="L118">        }</span>
 <span class="fc" id="L119">    }</span>
 

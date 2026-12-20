@@ -35,10 +35,10 @@ public class ObjectStorageService {
     private final boolean ownsS3Client;
 
     @Autowired
-<span class="fc" id="L38">    public ObjectStorageService(@Value(&quot;${app.storage-dir:./data/object-storage}&quot;) String storageDir,</span>
+    public ObjectStorageService(@Value(&quot;${app.storage-dir:./data/object-storage}&quot;) String storageDir,
                                 @Value(&quot;${S3_BUCKET:}&quot;) String s3Bucket,
                                 @Value(&quot;${AWS_REGION:us-east-1}&quot;) String awsRegion,
-                                @Value(&quot;${S3_ENDPOINT:}&quot;) String s3Endpoint) {
+<span class="fc" id="L41">                                @Value(&quot;${S3_ENDPOINT:}&quot;) String s3Endpoint) {</span>
 <span class="fc" id="L42">        this.baseDir = Paths.get(storageDir).toAbsolutePath().normalize();</span>
 <span class="pc bpc" id="L43" title="1 of 2 branches missed.">        this.s3Bucket = s3Bucket == null ? &quot;&quot; : s3Bucket.trim();</span>
 <span class="pc bpc" id="L44" title="1 of 2 branches missed.">        this.s3Client = this.s3Bucket.isEmpty() ? null : buildS3Client(awsRegion, s3Endpoint);</span>
@@ -57,9 +57,9 @@ public class ObjectStorageService {
     private void initBaseDir() {
         try {
 <span class="fc" id="L59">            Files.createDirectories(this.baseDir);</span>
-<span class="pc" id="L60">        } catch (Exception e) {</span>
+<span class="nc" id="L60">        } catch (Exception e) {</span>
 <span class="nc" id="L61">            log.warn(&quot;Could not initialize object storage directory {}: {}&quot;, this.baseDir, e.getMessage());</span>
-        }
+<span class="fc" id="L62">        }</span>
 <span class="fc" id="L63">    }</span>
 
     private S3Client buildS3Client(String awsRegion, String s3Endpoint) {

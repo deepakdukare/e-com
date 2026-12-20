@@ -26,7 +26,7 @@ public class InventoryController {
                                           @RequestParam(required = false) String vendorId,
                                           @RequestParam(required = false) String warehouseId,
                                           @RequestParam(required = false) String state) {
-<span class="nc" id="L29">        return Map.of(&quot;data&quot;, inventoryService.listLevels(user, vendorId, warehouseId, state));</span>
+<span class="fc" id="L29">        return Map.of(&quot;data&quot;, inventoryService.listLevels(user, vendorId, warehouseId, state));</span>
     }
 
     @GetMapping(&quot;/alerts&quot;)
@@ -41,7 +41,7 @@ public class InventoryController {
                                          @RequestParam(required = false) String warehouseId,
                                          @RequestParam(required = false) String type,
                                          @RequestParam(defaultValue = &quot;50&quot;) int limit) {
-<span class="nc" id="L44">        return Map.of(&quot;data&quot;, inventoryService.getMovements(user, skuId, warehouseId, type, limit));</span>
+<span class="fc" id="L44">        return Map.of(&quot;data&quot;, inventoryService.getMovements(user, skuId, warehouseId, type, limit));</span>
     }
 
     @GetMapping(&quot;/{skuId}/levels&quot;)

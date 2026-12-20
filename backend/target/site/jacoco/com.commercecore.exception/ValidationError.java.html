@@ -5,15 +5,15 @@ import org.springframework.http.HttpStatus;
 public class ValidationError extends AppError {
 
     public ValidationError(String message) {
-<span class="nc" id="L8">        super(HttpStatus.BAD_REQUEST, &quot;VALIDATION_ERROR&quot;, message);</span>
-<span class="nc" id="L9">    }</span>
+<span class="fc" id="L8">        super(HttpStatus.BAD_REQUEST, &quot;VALIDATION_ERROR&quot;, message);</span>
+<span class="fc" id="L9">    }</span>
 
     public ValidationError(String code, String message) {
 <span class="fc" id="L12">        super(HttpStatus.BAD_REQUEST, code, message);</span>
 <span class="fc" id="L13">    }</span>
 
     public ValidationError(String code, String message, Object details) {
-<span class="nc" id="L16">        super(HttpStatus.BAD_REQUEST, code, message, details);</span>
-<span class="nc" id="L17">    }</span>
+<span class="fc" id="L16">        super(HttpStatus.BAD_REQUEST, code, message, details);</span>
+<span class="fc" id="L17">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.12.202403310830</span></div></body></html>

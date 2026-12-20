@@ -41,35 +41,35 @@ import java.util.Map;
 
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; handleConstraintViolation(ConstraintViolationException ex, HttpServletRequest request) {
-<span class="nc" id="L44">        List&lt;Map&lt;String, String&gt;&gt; fields = ex.getConstraintViolations().stream()</span>
-<span class="nc" id="L45">                .map(v -&gt; Map.of(</span>
-<span class="nc" id="L46">                        &quot;field&quot;, String.valueOf(v.getPropertyPath()),</span>
-<span class="nc bnc" id="L47" title="All 2 branches missed.">                        &quot;message&quot;, v.getMessage() != null ? v.getMessage() : &quot;Invalid value&quot;</span>
+<span class="fc" id="L44">        List&lt;Map&lt;String, String&gt;&gt; fields = ex.getConstraintViolations().stream()</span>
+<span class="fc" id="L45">                .map(v -&gt; Map.of(</span>
+<span class="fc" id="L46">                        &quot;field&quot;, String.valueOf(v.getPropertyPath()),</span>
+<span class="pc bpc" id="L47" title="1 of 2 branches missed.">                        &quot;message&quot;, v.getMessage() != null ? v.getMessage() : &quot;Invalid value&quot;</span>
                 ))
-<span class="nc" id="L49">                .toList();</span>
-<span class="nc" id="L50">        logContext(&quot;warn&quot;, &quot;VALIDATION_ERROR&quot;, &quot;Constraint validation failed&quot;, request, ex);</span>
-<span class="nc" id="L51">        return buildError(HttpStatus.BAD_REQUEST, &quot;VALIDATION_ERROR&quot;, &quot;Request validation failed&quot;, fields, request);</span>
+<span class="fc" id="L49">                .toList();</span>
+<span class="fc" id="L50">        logContext(&quot;warn&quot;, &quot;VALIDATION_ERROR&quot;, &quot;Constraint validation failed&quot;, request, ex);</span>
+<span class="fc" id="L51">        return buildError(HttpStatus.BAD_REQUEST, &quot;VALIDATION_ERROR&quot;, &quot;Request validation failed&quot;, fields, request);</span>
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class, IllegalArgumentException.class})
     public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; handleBadRequest(Exception ex, HttpServletRequest request) {
-<span class="pc bpc" id="L56" title="1 of 2 branches missed.">        String safeMessage = (ex instanceof HttpMessageNotReadableException)</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        String safeMessage = (ex instanceof HttpMessageNotReadableException)</span>
 <span class="fc" id="L57">                ? &quot;Malformed JSON request payload&quot;</span>
-<span class="pc" id="L58">                : &quot;Invalid request parameter&quot;;</span>
+<span class="fc" id="L58">                : &quot;Invalid request parameter&quot;;</span>
 <span class="fc" id="L59">        logContext(&quot;warn&quot;, &quot;VALIDATION_ERROR&quot;, ex.getMessage(), request, ex);</span>
 <span class="fc" id="L60">        return buildError(HttpStatus.BAD_REQUEST, &quot;VALIDATION_ERROR&quot;, safeMessage, null, request);</span>
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; handleConflict(DataIntegrityViolationException ex, HttpServletRequest request) {
-<span class="nc" id="L65">        logContext(&quot;warn&quot;, &quot;CONFLICT&quot;, &quot;Constraint violation&quot;, request, ex);</span>
-<span class="nc" id="L66">        return buildError(HttpStatus.CONFLICT, &quot;CONFLICT&quot;, &quot;Resource conflicts with an existing record&quot;, null, request);</span>
+<span class="fc" id="L65">        logContext(&quot;warn&quot;, &quot;CONFLICT&quot;, &quot;Constraint violation&quot;, request, ex);</span>
+<span class="fc" id="L66">        return buildError(HttpStatus.CONFLICT, &quot;CONFLICT&quot;, &quot;Resource conflicts with an existing record&quot;, null, request);</span>
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; handleUnhandled(Exception ex, HttpServletRequest request) {
-<span class="nc" id="L71">        logContext(&quot;error&quot;, &quot;INTERNAL_ERROR&quot;, ex.getMessage(), request, ex);</span>
-<span class="nc" id="L72">        return buildError(HttpStatus.INTERNAL_SERVER_ERROR, &quot;INTERNAL_ERROR&quot;, &quot;An internal server error occurred&quot;, null, request);</span>
+<span class="fc" id="L71">        logContext(&quot;error&quot;, &quot;INTERNAL_ERROR&quot;, ex.getMessage(), request, ex);</span>
+<span class="fc" id="L72">        return buildError(HttpStatus.INTERNAL_SERVER_ERROR, &quot;INTERNAL_ERROR&quot;, &quot;An internal server error occurred&quot;, null, request);</span>
     }
 
     private void logContext(String level, String code, String details, HttpServletRequest request, Exception ex) {
@@ -80,8 +80,8 @@ import java.util.Map;
 <span class="fc bfc" id="L80" title="All 2 branches covered.">        if (authAttr instanceof AuthPrincipal principal) {</span>
 <span class="fc" id="L81">            user = principal.email() + &quot; (&quot; + principal.sub() + &quot;)&quot;;</span>
         }
-<span class="pc bpc" id="L83" title="1 of 2 branches missed.">        if (&quot;error&quot;.equals(level)) {</span>
-<span class="nc" id="L84">            log.error(&quot;Error code={} operation=\&quot;{}\&quot; user=\&quot;{}\&quot; requestId={} details=\&quot;{}\&quot;&quot;,</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">        if (&quot;error&quot;.equals(level)) {</span>
+<span class="fc" id="L84">            log.error(&quot;Error code={} operation=\&quot;{}\&quot; user=\&quot;{}\&quot; requestId={} details=\&quot;{}\&quot;&quot;,</span>
                     code, operation, user, requestId, details, ex);
         } else {
 <span class="fc" id="L87">            log.warn(&quot;Handled error code={} operation=\&quot;{}\&quot; user=\&quot;{}\&quot; requestId={} details=\&quot;{}\&quot;&quot;,</span>
